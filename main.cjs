@@ -1,0 +1,115 @@
+const {app,BrowserWindow,ipcMain,shell,dialog,powerMonitor,Notification}=require('electron')
+const path=require('node:path'),Store=require('./store.cjs')
+const smoke=process.argv.includes('--desk-test')
+if(smoke)app.setPath('userData',require('node:fs').mkdtempSync(path.join(app.getPath('temp'),'desk-')))
+const tempFiles=[]
+let win,store,problem=''
+if(!app.requestSingleInstanceLock())app.quit()
+else{
+app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
+app.whenReady().then(async()=>{
+ if(process.platform==='win32')app.setAppUserModelId('com.jm.accountingdesk.trial16')
+ const root=smoke?app.getPath('userData'):path.join(process.env.LOCALAPPDATA||app.getPath('userData'),'JMAccountingDesk')
+ store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial16',root,()=>dialog.showMessageBoxSync({message:'复制正式版数据到独立试用库？',detail:'仅复制本机数据库和其中的附件。正式库不变，试用期间的修改不会同步回去。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
+ function tick(){try{store.tick();problem=''}catch(e){problem=e.message}}
+ tick();setInterval(tick,60000);powerMonitor.on('resume',tick)
+ win=new BrowserWindow({width:1380,height:900,minWidth:860,minHeight:620,show:!smoke,autoHideMenuBar:true,webPreferences:{backgroundThrottling:false,preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}})
+ win.webContents.on('will-navigate',e=>e.preventDefault())
+ win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:\/\//i.test(url)&&dialog.showMessageBoxSync(win,{message:'使用系统浏览器打开链接？',detail:url,buttons:['取消','打开']})===1)shell.openExternal(url);return {action:'deny'}})
+ function openDocument(space,id){
+  const {ext,bytes}=store.file(space,id)
+  const fs=require('node:fs')
+  if(dialog.showMessageBoxSync(win,{message:'用系统默认程序打开归档副本？',detail:'仅打开可信来源的 '+ext+' 文件。临时副本的修改不会写回资料库，请另存后重新归档。',buttons:['取消','打开副本'],cancelId:0,defaultId:0})!==1)return false
+  const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'JMDocument-'))
+  const target=path.join(dir,'资料副本'+ext)
+  fs.writeFileSync(target,bytes,{flag:'wx'})
+  tempFiles.push([target,dir])
+  shell.openPath(target).then(msg=>{if(msg)dialog.showErrorBox('无法打开，请使用另存副本',msg)}).catch(err=>dialog.showErrorBox('无法打开',err.message))
+  return true
+ }
+ function attention(kind){
+  if(win.isFocused()||smoke)return
+  win.flashFrame(true)
+  if(Notification.isSupported()){
+   const n=new Notification({title:'佳慧个人工作台',body:kind==='deadline'?'有工作已到截止时间，请打开工作台查看。':kind==='test'?'测试提醒已触发。':'月度检查时间到了，请查看未完成清单。'})
+   n.on('click',()=>{if(!win.isDestroyed()){win.restore();win.show();win.focus()}})
+   n.show()
+  }
+ }
+ win.on('focus',()=>win.flashFrame(false))
+ ipcMain.on('desk',(e,op,k,v)=>{
+ try{
+ if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
+ const ops={op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v),info:()=>({items:store.list(),problem}),manual:()=>store.copy('manual'),restore:()=>store.recover(k),import:()=>store.replace(k),folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
+ if(!Object.hasOwn(ops,op))throw Error('无效操作')
+ e.returnValue={value:ops[op]()}
+ }catch(err){e.returnValue={error:err.message}}
+ })
+ await win.loadFile('index.html')
+ if(smoke){
+ const result=await win.webContents.executeJavaScript(`(async()=>{
+   go(1);tabAt(2);edit()
+   const ledger=document.getElementById('editor')
+   ledger.elements.book.value='105.50';ledger.elements.actual.value='100.25'
+   ledger.elements.actual.dispatchEvent(new Event('input',{bubbles:true}))
+   if(ledger.elements.diff.value!=='-5.25')return false
+   document.getElementById('cancel').click()
+   go(2);projectInfo()
+   const projectForm=document.getElementById('projectForm')
+   projectForm.elements.namedItem('name').value='验收项目'
+   projectForm.requestSubmit()
+   if(!document.body.innerText.includes('验收项目'))return false
+   go(3);memberEdit()
+   const profile=document.getElementById('profile')
+   profile.elements.personName.value='验收员'
+   profile.requestSubmit()
+   if(!JSON.parse(window.desk('read','deskV1')).members.some(m=>m.name==='验收员'))return false
+   edit();let form=document.getElementById('editor')
+   form.elements.title.value='验收'
+   form.elements.owner.value='验收员'
+   if(form.elements.owner.value!=='验收员')return false
+   form.elements.flow.value='待我复核'
+   form.requestSubmit()
+   if(!JSON.parse(window.desk('read','deskV1')).data.length)return false
+   go(0);agenda(2)
+   if(!document.body.innerText.includes('去复核'))return false
+   act(0)
+   const approval=document.getElementById('actionForm')
+   approval.elements.op.value='pass'
+   approval.elements.opinion.value='已核对'
+   approval.requestSubmit()
+   if(!JSON.parse(window.desk('read','deskV1')).data[0].history.includes('复核通过'))return false
+   go(6)
+   if(!document.body.innerText.includes('周期规则'))return false
+   openRule(-1,2)
+   if(!document.getElementById('cyclePreview').textContent.includes('计划截止日'))return false
+   document.getElementById('memberDialog').close()
+   go(7)
+   const xw=await WorkbookIO.openWorkbook(WorkbookIO.workbook(template14(true)),'smoke.xlsx')
+   const sheetData=await xw.rows(1)
+   const result14=precheck({kind:1,wb:xw,raw:sheetData,header:0,map:autoMapping(sheetData[0],1)})
+   if(result14.ok.length!==2)return false
+   go(8)
+   if(!document.getElementById('reportText').value.includes('工作概况'))return false
+   go(9);if(!document.body.innerText.includes('未设截止日'))return false
+   const smokeTask={...data[0],id:'deadline-test',status:'进行中',done:'',due:day(-1),clock:'00:30'}
+   data.push(smokeTask)
+   if(!checkDeadlines()||!document.getElementById('deadlineDialog').open)return false
+   resolveDeadline(false)
+   if(checkDeadlines())return false
+   go(10);docEditor()
+   const df=document.getElementById('docForm')
+   df.elements.title.value='财务手册';df.elements.note.value='测试资料'
+   df.requestSubmit()
+   if(!JSON.parse(window.desk('read','deskV1')).docs.length)return false
+   go(5);return document.body.innerText.includes('立即备份')&&JSON.parse(window.desk('read','deskV1')).data[0].status==='已完成'})()`)
+ app.exit(result&&!problem?0:1)
+ }
+}).catch(e=>{if(!smoke)dialog.showErrorBox('启动失败，未覆盖原有数据',e.message);console.error(e);app.exit(1)})
+app.on('window-all-closed',()=>app.quit())
+app.on('will-quit',()=>{
+ store?.db.close()
+ const fs=require('node:fs')
+ for(const [target,dir] of tempFiles)try{fs.unlinkSync(target);fs.rmdirSync(dir)}catch{}
+})
+}

@@ -1,0 +1,190 @@
+const {Snapshots,free}=require('./snapshots.cjs')
+const rows16=require('./schema.cjs')
+const {DatabaseSync}=require('node:sqlite')
+const fs=require('node:fs'),path=require('node:path')
+const re=/^(hour|day|manual|before|upgrade)-(\d+)\.sqlite$/
+const hashFile=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex')
+const maxBytes=20*1024*1024
+const extension=name=>/\.(pdf|docx|xlsx|pptx|png|jpg|jpeg|txt|csv|webp)$/i.exec(name)?.[0].toLowerCase()
+function validateTools(v,rows,str,iso){
+ const docs=v.docs??[],reminder=v.reminder
+ const validDoc=d=>d&&['id','title','category','tags','note','link','filename','hash','updated'].every(k=>str(d[k]))
+  &&d.id&&d.title.trim()&&d.category.trim()&&iso(d.updated)&&typeof d.star==='boolean'
+  &&(!d.link||/^https?:\/\/[^\s]+$/i.test(d.link))&&(d.note.trim()||d.link||d.hash)
+  &&(d.hash?/^[a-f0-9]{64}$/.test(d.hash)&&extension(d.filename)&&!/[\\/:*?"<>|\x00-\x1f]/.test(d.filename)&&Number.isInteger(d.size)&&d.size>0&&d.size<=maxBytes:!d.filename&&d.size===0)
+  &&d.payload===undefined
+ if(!rows(docs,validDoc)||docs.reduce((n,d)=>n+d.size,0)>50*1024*1024)throw Error('资料格式不正确或文件合计超过 50 MB')
+ if(reminder!==undefined&&!(reminder&&typeof reminder.enabled==='boolean'&&Number.isInteger(reminder.date)&&reminder.date>=1&&reminder.date<=31&&/^([01]\d|2[0-3]):[0-5]\d$/.test(reminder.time)&&[reminder.seen,reminder.snooze].every(x=>x===''||iso(x))))throw Error('提醒设置无效')
+ if(reminder?.timed!==undefined&&typeof reminder.timed!=='boolean')throw Error('单项提醒开关无效')
+ if(reminder?.timedLog!==undefined&&(!Array.isArray(reminder.timedLog)||!reminder.timedLog.every(a=>a&&str(a.id)&&str(a.at)&&Number.isSafeInteger(a.until)&&a.until>=0)))throw Error('到期提醒记录无效')
+ return {docs,reminder}
+}
+function bytesFor(db,k,d){
+ const file=db.prepare('SELECT content FROM vault WHERE space=? AND hash=?').get(k,d.hash)
+ if(!file||file.content.length!==d.size||hashFile(file.content)!==d.hash)throw Error('归档文件缺失或损坏，请核对备份')
+ return Buffer.from(file.content)
+}
+function portable(db,k){
+ const raw=rows16.read(db,k),v=JSON.parse(raw)
+ for(const d of v.docs||[])if(d.hash)d.payload=bytesFor(db,k,d).toString('base64')
+ return JSON.stringify(v)
+}
+function decodeCollection(raw){
+ const v=JSON.parse(raw),blobs=new Map()
+ for(const d of v.docs||[]){
+  if(d.payload===undefined)continue
+  if(!d.hash||typeof d.payload!=='string'||d.payload.length>Math.ceil(maxBytes/3)*4)throw Error('文件内容无效')
+  const buf=Buffer.from(d.payload,'base64')
+  if(d.size!==buf.length||hashFile(buf)!==d.hash)throw Error('文件校验未通过')
+  blobs.set(d.hash,buf)
+  delete d.payload
+ }
+ return {meta:validate(v),docs:v.docs||[],blobs}
+}
+function validate(v){
+ const valid=r=>r&&typeof r==='object'&&!Array.isArray(r)&&Object.values(r).every(x=>typeof x==='string')&&typeof r.module==='string'&&['高','中','低'].includes(r.priority)&&['待开始','进行中','已完成'].includes(r.status)
+ if(!Array.isArray(v?.data)||!v.data.every(r=>valid(r)&&r.id&&r.title)||new Set(v.data.map(r=>r.id)).size!==v.data.length||(v.draft!=null&&!valid(v.draft)))throw Error('文件格式不匹配或记录重复')
+ const members=v.members===undefined?[]:v.members
+ const normalized=s=>s.trim().normalize('NFKC').toLowerCase()
+ const validPerson=m=>m&&typeof m.name==='string'&&m.name.trim()&&normalized(m.name)!=='我'
+  &&typeof m.role==='string'&&typeof m.archived==='boolean'&&Array.isArray(m.skills)
+  &&m.skills.every(a=>Array.isArray(a)&&a.length===2&&typeof a[0]==='string'&&['未接触','了解','基本掌握','熟练','可指导他人'].includes(a[1]))
+ if(!Array.isArray(members)||!members.every(validPerson)||new Set(members.map(m=>normalized(m.name))).size!==members.length)throw Error('人员名单格式不正确或有重名')
+ const projects=v.projects===undefined?[]:v.projects
+ if(!Array.isArray(projects)||!projects.every(p=>p&&typeof p.name==='string'&&p.name.trim()&&Object.values(p).every(x=>typeof x==='string'))||new Set(projects.map(p=>normalized(p.name))).size!==projects.length)throw Error('项目列表有重名或格式错误')
+ const {rules=[],batches=[],reports=[]}=v
+ const str=x=>typeof x==='string',iso=s=>str(s)&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&s>='1900-01-01'&&s<='2200-12-31'&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
+ const rows=(list,fn,id='id')=>Array.isArray(list)&&list.every(fn)&&new Set(list.map(t=>t[id])).size===list.length
+ const ruleOK=r=>r&&['id','title','module','owner','priority','note','project','clock','periodMode'].every(k=>str(r[k]))&&r.id&&r.title&&typeof r.enabled==='boolean'&&Number.isInteger(r.freq)&&r.freq>=0&&r.freq<7&&Number.isInteger(r.lead)&&r.lead>=0&&r.lead<=31&&iso(r.start)&&(!r.end||iso(r.end)&&r.end>=r.start)&&(!r.scanned||iso(r.scanned))&&['高','中','低'].includes(r.priority)
+ if(!rows(rules,ruleOK))throw Error('周期规则无效或重复')
+ const record=r=>r&&typeof r==='object'&&!Array.isArray(r)&&Object.values(r).every(str)&&r.period&&r.code
+ if(!rows(batches,b=>b&&str(b.id)&&b.id&&[0,1,2].includes(b.kind)&&[b.name,b.sheet,b.date,b.time].every(str)&&Number.isSafeInteger(b.count)&&b.count>=0&&Array.isArray(b.records)&&b.records.every(record)&&b.records.length===(b.kind===0?0:b.count)))throw Error('导入批次无效或重复')
+ if(!rows(reports,r=>r&&str(r.month)&&iso(r.month+'-01')&&str(r.time)&&str(r.text)&&(r.auto===undefined||typeof r.auto==='boolean'),'month'))throw Error('月报记录无效或重复')
+ return JSON.stringify({data:v.data,draft:v.draft??null,members,projects,rules,batches,reports,...validateTools(v,rows,str,iso)})
+}
+function check(db){
+ if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||![1,2].includes(db.prepare('pragma user_version').get().user_version))throw Error('文件损坏或版本不兼容')
+ let rows=db.prepare('select * from desk').all()
+ if(!rows.some(r=>r.k==='deskV1'))throw Error('未找到个人数据')
+ for(let r of rows)if(r.k!=='personal'){const v=JSON.parse(rows16.read(db,r.k));validate(v);for(const d of v.docs||[])if(d.hash)bytesFor(db,r.k,d)}
+ return rows
+}
+class Store{
+ constructor(root,version='1.6.0-beta.2'){
+ this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
+ this.snaps=new Snapshots(this.dir)
+ const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
+ if(fresh&&this.list().length)throw Error('数据库缺失，已保留备份，请先检查数据目录')
+ this.dbPath=file;const db=this.db=new DatabaseSync(file)
+ db.exec('PRAGMA synchronous=FULL')
+ if(fresh)db.exec(`BEGIN;CREATE TABLE desk(k TEXT PRIMARY KEY,v TEXT NOT NULL);INSERT INTO desk VALUES('deskV1','{"data":[],"draft":null}'),('personal','1');PRAGMA user_version=1;COMMIT`)
+ check(db)
+ const stamp=path.join(root,'version.txt')
+ const legacy=db.prepare('pragma user_version').get().user_version===1
+ if(!fresh&&(legacy||!fs.existsSync(stamp)||fs.readFileSync(stamp,'utf8')!==version))this.copy('upgrade')
+ db.exec('CREATE TABLE IF NOT EXISTS vault(space TEXT, hash TEXT, content BLOB NOT NULL, PRIMARY KEY(space,hash))')
+ if(legacy)rows16.migrate(db,validate)
+ fs.writeFileSync(stamp,version)
+ }
+ get(k){return rows16.read(this.db,k)}
+ file(k,id){
+  if(!['deskV1','exampleV1'].includes(k))throw Error('无效空间')
+  const d=JSON.parse(this.get(k)).docs.find(x=>x.id===id)
+  if(!d?.hash)throw Error('未找到文件')
+  return {ext:extension(d.filename),bytes:bytesFor(this.db,k,d)}
+ }
+ exportJSON(){return portable(this.db,'deskV1')}
+ set(k,v){
+  if(!['deskV1','exampleV1','personal'].includes(k)||typeof v!=='string')throw Error('无效数据')
+  const db=this.db
+  if(k==='personal')return void db.prepare('insert or replace into desk values(?,?)').run(k,v)
+  if(v.length>1000000&&free(this.dir)<Buffer.byteLength(v)*3+33554432)throw Error('磁盘空间不足，已阻止大批量写入')
+  const {meta,docs,blobs}=decodeCollection(v)
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   const old=db.prepare('SELECT hash,length(content) AS size FROM vault WHERE space=?').all(k)
+   const keep=new Set()
+   for(const d of docs)if(d.hash){
+    if(!keep.has(d.hash)){
+     if(blobs.has(d.hash))db.prepare('INSERT OR REPLACE INTO vault VALUES(?,?,?)').run(k,d.hash,blobs.get(d.hash))
+     else if(!old.some(f=>f.hash===d.hash&&f.size===d.size))throw Error('归档文件缺失，请使用完整备份')
+    }
+    keep.add(d.hash)
+   }
+   for(const f of old)if(!keep.has(f.hash))db.prepare('DELETE FROM vault WHERE space=? AND hash=?').run(k,f.hash)
+   rows16.sync(db,k,meta)
+   db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
+ list(){return this.snaps.list().concat(fs.readdirSync(this.dir).filter(n=>re.test(n)).map(name=>({name,type:name.match(re)[1],time:Number(name.match(re)[2])}))).sort((a,b)=>b.time-a.time)}
+ copy(type,time=Date.now()){
+ if(!['before','upgrade','manual'].includes(type))throw Error('无效备份类型')
+ if(free(this.dir)<fs.statSync(this.dbPath).size+1048576)throw Error('空间不足，无法创建完整备份')
+ while(fs.existsSync(path.join(this.dir,type+'-'+time+'.sqlite')))time++
+ const dest=path.join(this.dir,type+'-'+time+'.sqlite'),tmp=dest+'.tmp'
+ if(fs.existsSync(dest))throw Error('备份已存在')
+ fs.rmSync(tmp,{force:true})
+ this.db.prepare('VACUUM INTO ?').run(tmp)
+ const test=new DatabaseSync(tmp,{readOnly:true})
+ try{check(test)}finally{test.close()}
+ fs.renameSync(tmp,dest)
+ }
+ tick(time=Date.now()){
+  const items=this.snaps.list(),d=new Date(time)
+  const start=new Date(d.getFullYear(),d.getMonth(),d.getDate())
+  const week=new Date(+start);week.setDate(week.getDate()-(week.getDay()+6)%7)
+  const cut={hour:time-3600000+1,day:+start,week:+week,month:+new Date(d.getFullYear(),d.getMonth(),1)}
+  const types=Object.keys(cut).filter(k=>!items.some(x=>x.type===k&&x.time>=cut[k]))
+  if(types.length){
+   check(this.db)
+   this.snaps.create(this.dbPath,types,time)
+  }
+ }
+ checkpoint(){
+  check(this.db)
+  let time=Date.now()
+  while(fs.existsSync(this.snaps.entry('operation-'+time+'.snap')))time++
+  this.snaps.create(this.dbPath,['operation'],time)
+ }
+ retention(cfg,token,commit=false){
+  const s=this.snaps,old=s.cfg
+  let preview
+  try{
+   s.cfg=require('./snapshots.cjs').settings(cfg)
+   const a=s.plan()
+   preview={count:a.remove.length,release:a.release,over:a.over,token:hashFile(JSON.stringify([s.cfg,a.remove,a.blocks]))}
+  }finally{s.cfg=old}
+  if(!commit)return preview
+  if(token!==preview.token)throw Error('快照已变化，请重新预览')
+  s.configure(cfg);s.clean()
+ }
+ health(){
+  check(this.db)
+  const list=this.snaps.list()
+  for(const {name} of list)for(const id of this.snaps.manifest(name))this.snaps.chunk(id)
+  return list.length
+ }
+ stats(){
+  const s=this.snaps,p=s.plan()
+  const full=this.list().filter(a=>a.name.endsWith('.sqlite')).reduce((n,a)=>n+fs.statSync(path.join(this.dir,a.name)).size,0)
+  return {db:fs.statSync(this.dbPath).size,auto:p.total,full,free:free(this.dir),config:s.cfg,release:p.release,count:p.remove.length,over:p.over}
+ }
+ draftOnly(k,draft){
+  if(!['deskV1','exampleV1'].includes(k))throw Error('无效空间')
+  validate({data:[],draft})
+  if(!this.db.prepare("update desk set v=json_set(v,'$.draft',json(?)) where k=?").run(JSON.stringify(draft),k).changes)throw Error('找不到工作空间')
+ }
+ recover(name){
+ if(!this.list().some(r=>r.name===name))throw Error('找不到备份')
+ const snap=name.endsWith('.snap')
+ const src=path.join(this.dir,snap?require('node:crypto').randomUUID()+'.tmp':name)
+ let value,db
+ try{
+  if(snap)this.snaps.restore(name,src)
+  db=new DatabaseSync(src,{readOnly:true});check(db);value=portable(db,'deskV1')
+ }finally{db?.close();if(snap)fs.rmSync(src,{force:true})}
+ this.replace(value)
+ }
+ replace(value){decodeCollection(value);this.copy('before');this.set('deskV1',value)}
+}
+module.exports=Store

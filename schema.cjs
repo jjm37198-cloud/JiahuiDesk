@@ -1,0 +1,73 @@
+'use strict'
+const keys={data:['tasks','id'],members:['members','name'],projects:['projects','name'],rules:['rules','id'],batches:['batches','id'],reports:['reports','month'],docs:['documents','id']}
+const sql=(name)=>'CREATE TABLE '+name+'(space TEXT NOT NULL,rid TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),PRIMARY KEY(space,rid)) WITHOUT ROWID;'
+function schema(db){
+ for(const [t] of Object.values(keys))db.exec(sql(t))
+ db.exec(`CREATE TABLE ledger(space TEXT NOT NULL,batch TEXT NOT NULL,pos INTEGER NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),PRIMARY KEY(space,batch,pos)) WITHOUT ROWID;
+ CREATE INDEX ledger_period ON ledger(space,json_extract(body,'$.period'),json_extract(body,'$.code'));
+ CREATE INDEX task_due ON tasks(space,json_extract(body,'$.due'));
+ CREATE INDEX task_owner ON tasks(space,json_extract(body,'$.owner'),json_extract(body,'$.status'));`)
+}
+function sync(db,k,raw){
+ const v=JSON.parse(raw),orders={}
+ for(const [name,[table,id]] of Object.entries(keys)){
+  const old=new Map(db.prepare('SELECT rid,body FROM '+table+' WHERE space=?').all(k).map(r=>[r.rid,r.body]))
+  const put=db.prepare('INSERT OR REPLACE INTO '+table+' VALUES(?,?,?)')
+  const ids=orders[name]=[]
+  for(const item of v[name]){
+   const key=item[id]
+   ids.push(key)
+   if(name==='batches'){
+    const list=item.records
+    const hash=require('node:crypto').createHash('sha256').update(JSON.stringify(list)).digest('hex')
+    if(!old.has(key)||JSON.parse(old.get(key)).records!==hash){
+     db.prepare('DELETE FROM ledger WHERE space=? AND batch=?').run(k,key)
+     const ins=db.prepare('INSERT INTO ledger VALUES(?,?,?,?)')
+     list.forEach((row,j)=>ins.run(k,key,j,JSON.stringify(row)))
+    }
+    item.records=hash
+   }
+   const body=JSON.stringify(item)
+   if(old.get(key)!==body)put.run(k,key,body)
+   old.delete(key)
+  }
+  for(const key of old.keys()){
+   if(name==='batches')db.prepare('DELETE FROM ledger WHERE space=? AND batch=?').run(k,key)
+   db.prepare('DELETE FROM '+table+' WHERE space=? AND rid=?').run(k,key)
+  }
+ }
+ const meta=JSON.stringify({orders,draft:v.draft,reminder:v.reminder})
+ db.prepare('INSERT INTO desk(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v<>excluded.v').run(k,meta)
+}
+function read(db,k){
+ const raw=db.prepare('SELECT v FROM desk WHERE k=?').get(k)?.v
+ if(!raw||k==='personal'||db.prepare('pragma user_version').get().user_version===1)return raw??null
+ const {orders,draft,reminder}=JSON.parse(raw),v={}
+ for(const [name,[table]] of Object.entries(keys)){
+  const rows=new Map(db.prepare('SELECT rid,body FROM '+table+' WHERE space=?').all(k).map(r=>[r.rid,r.body]))
+  v[name]=orders[name].map(id=>{
+   const obj=JSON.parse(rows.get(id));rows.delete(id)
+   if(name==='batches'){
+    const list=db.prepare('SELECT body FROM ledger WHERE space=? AND batch=? ORDER BY pos').all(k,id).map(r=>JSON.parse(r.body))
+    if(require('node:crypto').createHash('sha256').update(JSON.stringify(list)).digest('hex')!==obj.records)throw Error('明细校验失败')
+    obj.records=list
+   }
+   return obj
+  })
+  if(rows.size)throw Error('记录索引不一致')
+  if(name==='data')v.draft=draft
+ }
+ return JSON.stringify({...v,reminder})
+}
+function migrate(db,validate){
+ db.exec('BEGIN IMMEDIATE')
+ try{
+  const rows=db.prepare("select k,v from desk where k<>'personal'").all()
+  schema(db)
+  for(const {k,v} of rows)sync(db,k,validate(JSON.parse(v)))
+  db.exec('PRAGMA user_version=2')
+  for(const {k,v} of rows)if(read(db,k)!==validate(JSON.parse(v)))throw Error('迁移内容校验失败')
+  db.exec('COMMIT')
+ }catch(e){db.exec('ROLLBACK');throw e}
+}
+module.exports={read,sync,migrate}
