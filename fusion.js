@@ -4,7 +4,7 @@ const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人�
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 1.8.0 β1</small>'
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 1.9.0 β1</small>'
 function mark(k){
  active=String(k)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+active))

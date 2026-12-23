@@ -77,6 +77,43 @@ if(!demo){
  const snap=JSON.stringify(DB)
  IMPORT.rows.unshift(['Other','Project','HT-B','USD',200,'2026-10-01'])
  commitImport();assert.equal(JSON.stringify(DB),snap)
+ const wb19=XLSX.utils.book_new()
+ XLSX.utils.book_append_sheet(wb19,XLSX.utils.aoa_to_sheet([['封面']]),'封面')
+ const sheet19=XLSX.utils.aoa_to_sheet([['发票号','应付金额','确认日期'],['003',123.45,45292]])
+ sheet19.B2.z='0';sheet19.C2.z='m/d/yy'
+ XLSX.utils.book_append_sheet(wb19,sheet19,'应付')
+ IMPORT={entKey:'payables',sheet:1,wb:XLSX.read(XLSX.write(wb19,{type:'array',bookType:'xlsx'}),{type:'array',cellNF:true})}
+ selectSheet()
+ assert.equal(IMPORT.rows[0][2],'2024-01-01')
+ assert.equal(IMPORT.rows[0][1],'123.45')
+ assert.equal(IMPORT.rows[0][0],'003')
+ const headings=['流水号','合同编号','应付金额','发票号']
+ const grid=[['11月汇总'],headings,['001','HT-A','121.55','A1']]
+ IMPORT={entKey:'payables'}
+ prepareGrid(grid)
+ assert.equal(IMPORT.headerRow,2)
+ assert.equal(IMPORT.map.amount,2)
+ assert.equal(IMPORT.map.contractId,1)
+ IMPORT.identity=0
+ commitImport()
+ assert.equal(DB.payables[0].amount,121.55)
+ assert.equal(DB.payables[0].currency,'USD')
+ assert.equal(DB.payables[0].supplierId,'s')
+ const count=DB.payables.length
+ grid.push(['002','HT-A','125','A2'])
+ prepareGrid(grid)
+ assert(IMPORT.reused);assert.equal(IMPORT.identity,0)
+ commitImport()
+ assert.equal(DB.payables.length,count+1)
+ commitImport()
+ assert.equal(DB.payables.length,count+1)
+ grid[2][2]='88'
+ grid.push(['003','HT-A','126','A3'])
+ prepareGrid(grid);commitImport()
+ assert.equal(DB.payables.length,count+1)
+ assert($('#impIssues').textContent.includes('121.55 → 88'))
+ assert.equal(pasteGrid('编号'+String.fromCharCode(9)+'金额'+String.fromCharCode(10)+'001'+String.fromCharCode(9)+'100')[1][0],'001')
+ console.log('PASS Excel layout, contract lookup, append, unchanged, changed and paste')
  DB.assets=[{id:'01',cardNo:'01',originalValue:100,accumulatedDepreciation:20}]
  DB.assetChanges=[{id:'c',changeType:'卡片拆分',cardNo:'01',newCardNo:'02',afterValue:150}]
  applyAssetChange('c');assert.equal(DB.assets.length,1);assert.equal(DB.assets[0].originalValue,100)

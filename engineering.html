@@ -1850,6 +1850,7 @@ function filterBar(entKey,opts){
   if(opts.months) h+='<select onchange="FILTER.month=this.value;renderView()" style="max-width:130px"><option value="">全部月份</option>'+
     monthOptions().map(m=>'<option value="'+m+'"'+(FILTER.month===m?' selected':'')+'>'+m+'</option>').join('')+'</select>';
   h+='<input type="text" class="search" placeholder="'+esc(opts.placeholder||'搜索后回车')+'" value="'+esc(FILTER.search)+'" onchange="FILTER.search=this.value;refreshTableOnly(\''+entKey+'\')" onkeydown="if(event.key===\'Enter\'){FILTER.search=this.value;refreshTableOnly(\''+entKey+'\')}">';
+  h+='<button class="btn" onclick="openImportWizard(\''+entKey+'\')">导入 Excel / 粘贴</button>';
   h+='<button class="btn btn-primary" onclick="openEntityForm(\''+entKey+'\',null)">＋ 新增'+(opts.label||ENTITIES[entKey].title)+'</button>';
   if(opts.extraButtons)h+=opts.extraButtons;
   h+='</div>';
@@ -2803,7 +2804,7 @@ function normHeader(s){return String(s==null?'':s).replace(/[\s\u3000\(\)（）\
 function autoMapHeaders(headers,entKey){
   const ent=ENTITIES[entKey],used={},map={};
   headers.forEach((h,i)=>{
-    const nh=normHeader(h);let best=null,bestScore=0;
+    const nh=normHeader(h);if(!nh)return;let best=null,bestScore=0;
     ent.fields.forEach(f=>{
       if(used[f.k])return;
       const cands=[f.l].concat(FIELD_ALIASES[entKey]&&FIELD_ALIASES[entKey][f.k]||[]).map(normHeader).filter(Boolean);
@@ -2818,15 +2819,118 @@ function autoMapHeaders(headers,entKey){
       });
       if(score>bestScore){bestScore=score;best=f}
     });
-    if(best&&bestScore>=40){map[best.k]=i;used[best.k]=1}
+    if(best&&bestScore>=72){map[best.k]=i;used[best.k]=1}
   });
   return map;
 }
 
 /* ---------- 导入向导 ---------- */
 let IMPORT=null;
-function openImportWizard(){
-  IMPORT={step:1,entKey:'projects',headers:[],rows:[],map:{},fileName:'',autoCreate:true,created:{}};
+function pasteGrid(text){
+ const rows=[],row=[]
+ let value='',quote=false
+ text=text.replace(/\r\n?/g,'\n')
+ for(let i=0;i<=text.length;i++){
+  const c=text[i]??'\n'
+  if(quote&&c==='"'&&text[i+1]==='"'){value+='"';i++}
+  else if(c==='"'&&(quote||!value))quote=!quote
+  else if(!quote&&(c==='\t'||c==='\n')){
+   row.push(value);value=''
+   if(c==='\n')rows.push(row.splice(0))
+  }else value+=c
+ }
+ if(quote)throw Error('粘贴内容引号未闭合')
+ return rows
+}
+function prepareGrid(grid,line){
+ const imp=IMPORT
+ if(!grid.length||grid.length>50050)throw Error('请选择有数据且不超过 5 万行的工作表')
+ let hi=line?Number(line)-1:0
+ if(!line){
+  let score=-1
+  grid.slice(0,30).forEach((r,i)=>{
+   const cells=r.filter(v=>parseCell(v))
+   if(cells.length<2)return
+   const n=Object.keys(autoMapHeaders(cells,imp.entKey)).length
+   if(n>score){hi=i;score=n}
+  })
+ }
+ if(!grid[hi]||!Number.isInteger(hi))throw Error('表头行号无效')
+ imp.headers=Array.from(grid[hi],(v,i)=>parseCell(v)||'列'+(i+1))
+ if(imp.headers.length>512)throw Error('请移除空白列后重试')
+ imp.lines=[];imp.rows=grid.slice(hi+1).filter((r,j)=>{
+  if(!r.some(x=>parseCell(x)))return false
+  if(r.slice(imp.headers.length).some(x=>parseCell(x)))throw Error('数据比表头宽，请检查表头行号')
+  imp.lines.push(hi+j+2);return true
+ })
+ if(!imp.rows.length||imp.rows.length>50000)throw Error('表头下需有 1 至 50000 行数据')
+ imp.headerRow=hi+1
+ imp.signature=JSON.stringify([imp.entKey,imp.headers])
+ const saved=DB.settings?.layouts?.[imp.signature]
+ imp.reused=!!saved;imp.map=saved?{...saved.map}:autoMapHeaders(imp.headers,imp.entKey)
+ imp.identity=saved?.identity??-1;imp.step=2
+}
+function rememberGrid(){
+ if(!IMPORT.signature)return
+ DB.settings??={}
+ const layouts=DB.settings.layouts??={}
+ layouts[IMPORT.signature]={map:{...IMPORT.map},identity:IMPORT.identity}
+}
+function selectSheet(){
+ const imp=IMPORT
+ try{
+  if(imp.wb){
+   const ws=imp.wb.Sheets[imp.wb.SheetNames[imp.sheet]]
+   const range=XLSX.utils.decode_range(ws['!ref']||'A1')
+   if(range.e.r>50049||range.e.c>511)throw Error('工作表区域过大，请删除多余空行空列')
+   imp.grid=XLSX.utils.sheet_to_json(ws,{header:1,range:0,raw:false,defval:'',blankrows:true})
+   for(const addr of Object.keys(ws)){
+    if(addr.startsWith('!'))continue
+    const cell=ws[addr],{r,c}=XLSX.utils.decode_cell(addr)
+    if(cell.t==='e'||cell.f&&cell.v==null)throw Error(addr+' 存在错误或公式无结果，请先粘贴为值')
+    if(cell.t!=='n'||!imp.grid[r])continue
+    if(cell.z&&XLSX.SSF.is_date(cell.z)){
+     const d=XLSX.SSF.parse_date_code(cell.v,{date1904:!!imp.wb.Workbook?.WBProps?.date1904})
+     if(d)imp.grid[r][c]=[d.y,String(d.m).padStart(2,'0'),String(d.d).padStart(2,'0')].join('-')
+    }else if(!/^0{2,}$/.test(cell.z||'')&&!String(cell.z).includes('%'))imp.grid[r][c]=String(cell.v)
+   }
+  }
+  prepareGrid(imp.grid,imp.line);showImportModal()
+ }catch(e){toast(e.message,'err')}
+}
+function importSelection(){
+ const imp=IMPORT
+ if(!(imp.identity>=0)||imp.entKey==='projectSupplierPair')return
+ const seen=new Set(),known=new Map(),errors=[],unchanged=[],fresh=[]
+ for(const r of DB[imp.entKey])if(r.excelSource){
+  const k=r.excelSource.key
+  known.set(k,known.has(k)?null:r)
+ }
+ for(let i=0;i<imp.rows.length;i++){
+  const row=imp.rows[i],key=parseCell(row[imp.identity]),line=imp.lines[i]
+  if(!key||seen.has(key)){errors.push('第 '+line+' 行：唯一编号为空或重复 '+key);continue}
+  seen.add(key)
+  const values=Object.fromEntries(Object.keys(imp.map).sort().map(k=>[k,parseCell(row[imp.map[k]])]))
+  if(!known.has(key)){fresh.push({row,line,source:{key,values}});continue}
+  const old=known.get(key)
+  if(!old){errors.push('第 '+line+' 行：已有多条编号 '+key);continue}
+  const prev=old.excelSource.values
+  const changes=[...new Set([...Object.keys(prev),...Object.keys(values)])].filter(k=>prev[k]!==values[k])
+  if(changes.length)errors.push('第 '+line+' 行 · '+key+' · '+changes.map(k=>(ENTITIES[imp.entKey].fields.find(f=>f.k===k)?.l||k)+'：'+(prev[k]??'无')+' → '+(values[k]??'无')).join('，'))
+  else unchanged.push(key)
+ }
+ if(errors.length||!fresh.length){
+  const msg='新增 '+fresh.length+' · 来源未变 '+unchanged.length+' · 待复核 '+errors.length+'。未写入。'+(errors.length?'请核查原台账或单独导入新增行。':'')
+  const box=$('#impIssues')
+  if(box){box.textContent=[msg,...errors].join('\n');box.scrollIntoView?.()}
+  else toast(msg,'err')
+  return false
+ }
+ return {rows:fresh.map(x=>x.row),lines:fresh.map(x=>x.line),sources:fresh.map(x=>x.source),same:unchanged.length}
+}
+
+function openImportWizard(target){
+  IMPORT={step:1,entKey:target||'projects',headers:[],rows:[],map:{},fileName:'',autoCreate:false,created:{}};
   showImportModal();
 }
 function importFieldOpts(entKey){
@@ -2840,9 +2944,10 @@ function importFieldOpts(entKey){
 function showImportModal(){
   if(IMPORT.step===1){
     openModal({title:'表格导入 · 第 1 步 / 共 2 步',wide:true,
-      body:'<div class="alert alert-info"><span>ⓘ</span><div>选择要导入的目标台账与本地表格文件（支持 .xlsx / .xls / .csv）。系统自动识别列名并提取字段，币种可按「人民币/美元/宽扎」或 CNY/USD/AOA 填写；<b>宽扎(AOA)为本位币</b>，外币金额按汇率自动折算。文件不会上传。<br>选择「项目 + 供应商（一起导入）」可在一份表中同时建立项目档案、供应商档案及两者的关联。</div></div>'+
+      body:'<div class="alert alert-info"><span>ⓘ</span><div>选择要导入的目标台账与本地表格文件（支持 .xlsx / .xls / .csv）。系统自动识别列名并提取字段，币种可按「人民币/美元/欧元/宽扎」或 CNY/USD/EUR/AOA 填写；<b>宽扎(AOA)为本位币</b>，外币金额按汇率自动折算。文件不会上传。<br>选择「项目 + 供应商（一起导入）」可在一份表中同时建立项目档案、供应商档案及两者的关联。</div></div>'+
         '<label class="field"><span>导入到</span><select id="impEnt">'+Object.keys(ENTITIES).map(k=>'<option value="'+k+'"'+(IMPORT.entKey===k?' selected':'')+'>'+ENTITIES[k].title+'台账</option>').join('')+'</select></label>'+
-        '<div class="dropzone" id="impDrop"><div class="ico">▤</div><b>点击选择或拖入表格文件</b><small id="impFileName">'+(IMPORT.fileName||'尚未选择文件')+'</small></div>'+
+        '<div class="dropzone" id="impDrop"><div class="ico">▤</div><b>点击选择或拖入表格文件</b><small id="impFileName">'+esc(IMPORT.file?.name||'尚未选择文件')+'</small></div>'+
+        '<label class="field">或从 Excel 复制含表头的区域，按 Ctrl + V 粘贴（优先使用粘贴内容）<textarea id="impPaste" rows="4">'+esc(IMPORT.paste||'')+'</textarea></label><label class="field">表头行号（留空自动识别）<input type="number" min="1" id="impLine" value="'+esc(IMPORT.line||'')+'"></label>'+
         '<label class="checkbox-row" style="margin-top:12px"><label><input type="checkbox" id="impAutoCreate"'+(IMPORT.autoCreate?' checked':'')+'> 表格中出现的新项目 / 供应商自动建档</label></label>',
       buttons:[{t:'取消',c:'btn',act:'cancel'},{t:'下一步：识别字段',c:'btn btn-primary',onClick:parseImportFile}]});
     $('#impDrop').onclick=()=>$('#impFileInput').click();
@@ -2861,6 +2966,9 @@ function showImportModal(){
     const inv={};Object.keys(IMPORT.map).forEach(k=>{if(IMPORT.map[k]!=null)inv[IMPORT.map[k]]=k});
     let body='<div class="alert alert-ok"><span>✓</span><div>已从 <b>'+esc(IMPORT.fileName)+'</b> 识别 '+IMPORT.headers.length+' 列、'+IMPORT.rows.length+' 行数据，自动匹配字段如下。请核对后确认导入。'+
       (pairMode?'<br><b>联合导入模式</b>：每行同时建立项目与供应商档案，并自动建立关联；项目名称、供应商名称为必填，其余列按「项目 / 供应商 / 关联」分组映射，同名录入若已存在则只补充空白字段。':'')+'</div></div>';
+    body+='<div class="page-tools">'+(IMPORT.wb?'<select id="sheetChoice">'+IMPORT.wb.SheetNames.map((n,i)=>'<option value="'+i+'" '+(i===IMPORT.sheet?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>':'')+'<span>表头第 '+IMPORT.headerRow+' 行 · '+(IMPORT.reused?'已沿用上次映射':'确认保存后记住映射')+'</span></div>'
+    if(!pairMode)body+='<label class="field">累计表唯一编号（同台账每行唯一且长期不变，例如付款流水号）<select id="impId"><option value="-1">无唯一编号 · 仅追加，疑似重复整批退回</option>'+IMPORT.headers.map((h,i)=>'<option value="'+i+'" '+(i===IMPORT.identity?'selected':'')+'>'+esc(h)+'</option>').join('')+'</select></label><p>按编号比较上次导入的已映射字段。未变跳过，变化暂停复核，不覆盖本地修改。首批请先排除已入账记录。</p>'
+    body+='<pre id="impIssues" style="white-space:pre-wrap;color:#b45309;max-height:180px;overflow:auto"></pre>'
     body+='<div class="table-wrap"><table class="map-table"><thead><tr><th style="width:30%">Excel 列名</th><th style="width:25%">示例值</th><th style="width:45%">映射到字段</th></tr></thead><tbody>';
     IMPORT.headers.forEach((h,i)=>{
       const sample=IMPORT.rows.slice(0,20).map(r=>r[i]).find(v=>v!==''&&v!=null);
@@ -2872,32 +2980,32 @@ function showImportModal(){
     body+='<div class="map-preview"><table><thead><tr>'+IMPORT.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
       IMPORT.rows.slice(0,5).map(r=>'<tr>'+IMPORT.headers.map((h,i)=>'<td>'+esc(String(r[i]==null?'':r[i]).slice(0,24))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
     openModal({title:'表格导入 · 第 2 步 / 共 2 步',wide:true,body,
-      buttons:[{t:'上一步',c:'btn',act:'cancel'},{t:'确认导入',c:'btn btn-primary',onClick:commitImport}]});
+      buttons:[{t:'上一步',c:'btn',onClick:()=>{IMPORT.step=1;showImportModal()}},{t:'核对并导入',c:'btn btn-primary',onClick:commitImport}]});
+    if(!pairMode)$('#impId').onchange=e=>IMPORT.identity=Number(e.target.value)
+    if(IMPORT.wb)$('#sheetChoice').onchange=e=>{IMPORT.sheet=Number(e.target.value);IMPORT.line='';IMPORT.step=1;selectSheet();if(IMPORT.step===1)showImportModal()}
     $$('select[data-idx]').forEach(s=>s.onchange=()=>{
       const i=Number(s.getAttribute('data-idx')),newFk=s.value;
       Object.keys(IMPORT.map).forEach(k=>{if(IMPORT.map[k]===i)delete IMPORT.map[k]});
-      if(newFk)IMPORT.map[newFk]=i;
+      if(newFk){for(const other of $$('select[data-idx]'))if(other!==s&&other.value===newFk)other.value='';IMPORT.map[newFk]=i}
     });
   }
 }
 function parseImportFile(){
   IMPORT.entKey=$('#impEnt').value;IMPORT.autoCreate=$('#impAutoCreate').checked;
+  IMPORT.paste=$('#impPaste').value;IMPORT.line=$('#impLine').value
+  if(IMPORT.paste.trim()){
+   try{IMPORT.wb=null;IMPORT.grid=pasteGrid(IMPORT.paste);IMPORT.fileName='Excel 粘贴';selectSheet()}catch(e){toast(e.message,'err')}
+   return
+  }
   if(!IMPORT.file){toast('请先选择表格文件','err');return}
   const reader=new FileReader();
   reader.onload=()=>{
     try{
       if(typeof XLSX==='undefined'){toast('Excel 解析组件未加载，请改用 CSV 文件','err');return}
-      const wb=XLSX.read(new Uint8Array(reader.result),{type:'array',cellDates:true});
-      const ws=wb.Sheets[wb.SheetNames[0]];
-      const grid=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:'',blankrows:false});
-      if(!grid.length){toast('表格为空','err');return}
-      let hi=0;for(let i=0;i<Math.min(5,grid.length);i++){if(grid[i].filter(v=>String(v||'').trim()).length>=2){hi=i;break}}
-      IMPORT.headers=grid[hi].map((v,i)=>String(v||'').trim()||('列'+(i+1)));
-      IMPORT.rows=grid.slice(hi+1).filter(r=>r.some(v=>String(v||'').trim()));
-      IMPORT.fileName=IMPORT.file.name;
-      // map: { 字段key -> 列索引 }
-      IMPORT.map=autoMapHeaders(IMPORT.headers,IMPORT.entKey);
-      IMPORT.step=2;showImportModal();
+      const wb=XLSX.read(new Uint8Array(reader.result),{type:'array',cellDates:false,cellNF:true});
+      IMPORT.wb=wb;IMPORT.sheet=0;IMPORT.fileName=IMPORT.file.name
+      if(wb.SheetNames.length===1)selectSheet()
+      else openModal({title:'选择工作表',body:'<select id="impSheet">'+wb.SheetNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('')+'</select>',onConfirm:()=>{IMPORT.sheet=Number($('#impSheet').value);selectSheet()}})
     }catch(e){toast('解析失败：'+e.message,'err')}
   };
   reader.onerror=()=>toast('文件读取失败','err');
@@ -2933,7 +3041,7 @@ function findOrCreateRef(ent,val){
   if(choices.length>1)return null
   let found=choices[0]
 
-  if(!found&&IMPORT.autoCreate){
+  if(!found&&IMPORT.autoCreate&&['projects','suppliers'].includes(ent)){
     found={id:uid(),name:String(val).trim()};
     if(ent==='projects')Object.assign(found,{type:'日常项目',status:'前期筹备',parentId:'',budget:0,code:''});
     if(ent==='suppliers')Object.assign(found,{type:'服务',code:'',contact:'',phone:''});
@@ -2958,9 +3066,16 @@ function importKeyQA(k,r){
  return JSON.stringify(fields?fields.split(' ').map(f=>String(r[f]??'').trim()):Object.keys(r).filter(f=>f!=='id').sort().map(f=>[f,r[f]]))
 }
 function commitImport(){
- const before=DB
- DB=JSON.parse(JSON.stringify(DB))
- try{importChecked(before)}catch(err){DB=before;IMPORT.created={};toast('导入未保存 '+err.message,'err')}
+ const before=DB,original=IMPORT
+ try{
+  if(!Object.keys(IMPORT.map).length)throw Error('请先映射字段')
+  const selected=importSelection()
+  if(selected===false)return
+  IMPORT={...original,...selected}
+  DB=JSON.parse(JSON.stringify(DB))
+  importChecked(before)
+ }catch(err){DB=before;toast('导入未保存 '+err.message,'err')}
+ finally{IMPORT=original}
 }
 function importChecked(before){
   if(IMPORT.entKey==='projectSupplierPair'){commitPairImport(before);return}
@@ -2982,7 +3097,10 @@ function importChecked(before){
       if(idx==null||idx===undefined||idx==='')return;
       const raw=parseCell(row[idx]);if(raw==='')return;
 if(f.t==='number'){rec[f.k]=toNum(raw);if(rec[f.k]==null)invalid=true}
-      else if(f.t==='date')rec[f.k]=toDate(raw);
+      else if(f.t==='date'){
+       const date=rec[f.k]=toDate(raw)
+       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)invalid=true
+      }
       else if(f.t==='select'){
         rec[f.k]=['currency','invoiceCurrency','bookCurrency'].indexOf(f.k)>=0?normalizeCurrency(raw):matchOption(raw,f.o||[]);
       }
@@ -2992,11 +3110,24 @@ else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=tr
     });
     // 币种标准化与折算自动补全
     const ek=IMPORT.entKey;
- if(['payments','payables','contracts','progress','cip'].includes(ek)&&!parseCell(row[IMPORT.map.currency]))invalid=true
+ if(['payments','payables'].includes(ek)&&rec.contractId){
+  const c=DB.contracts.find(t=>t.id===rec.contractId)
+  if(c){
+   for(const k of ['projectId','supplierId','currency'])if(c[k]){
+    if(parseCell(row[IMPORT.map[k]])&&rec[k]!==c[k])invalid=true
+    else rec[k]=c[k]
+   }
+   if(ek==='payments'&&rec.supplierId){
+    if(!rec.payee)rec.payee=suppName(rec.supplierId)
+    else if(!parseCell(row[IMPORT.map.supplierId])&&rec.payee!==suppName(rec.supplierId))invalid=true
+   }
+  }
+ }
+ if(['payments','payables','contracts','progress','cip'].includes(ek)&&!parseCell(row[IMPORT.map.currency])&&!(['payments','payables'].includes(ek)&&DB.contracts.some(c=>c.id===rec.contractId&&c.currency)))invalid=true
  if(ek==='payments'&&!PAY_STATUS.includes(parseCell(row[IMPORT.map.status])))invalid=true
  if(ek==='progress'&&(!monthOf(rec.month)||!parseCell(row[IMPORT.map.bookCurrency])||!AMOUNT_MODES.includes(rec.amountMode)||!parseCell(row[IMPORT.map.amountMode])))invalid=true
  const issue=badRow(ek,rec)
- if(invalid||issue||ek==='payments'&&!PAY_STATUS.includes(rec.status)){problems.push('数据行 '+(index+1)+' '+(issue||'字段无效或关联不明确'));skip++;return}
+ if(invalid||issue||ek==='payments'&&!PAY_STATUS.includes(rec.status)){problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' '+(issue||'字段无效或关联不明确'));skip++;return}
     if(['contracts','payments','cip'].indexOf(ek)>=0){
       rec.currency=normalizeCurrency(rec.currency)||defaults[ek].currency;
       rec.fxRate=fxRateOf(rec.currency,rec.fxRate);
@@ -3052,13 +3183,13 @@ rec.confirmBy=rec.confirmStatus==='已确认'?(rec.confirmBy||'导入确认'):''
       if(rec.actualPercent!=null&&rec.actualAmount==null){
         const target=baseNetAoa*Number(rec.actualPercent)/100;
         const delta=rec.amountMode==='截至本月累计'?target:target-priorSt.actualNetAoa;
-        if(delta< -0.005){skip++;problems.push('数据行 '+(index+1)+' 累计进度回调，请改用实际金额并复核');return}
+        if(delta< -0.005){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 累计进度回调，请改用实际金额并复核');return}
         rec.actualAmount=Math.round(grossOf(delta/r1,actTax,rec.taxRate)*100)/100;
       }
       if(rec.bookPercent!=null&&rec.bookAmount==null&&baseNetAoa>0){
         const target=baseNetAoa*Number(rec.bookPercent)/100;
         const delta=rec.amountMode==='截至本月累计'?target:target-priorSt.bookNetAoa;
-        if(delta< -0.005){skip++;problems.push('数据行 '+(index+1)+' 累计进度回调，请改用实际金额并复核');return}
+        if(delta< -0.005){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 累计进度回调，请改用实际金额并复核');return}
         rec.bookAmount=Math.round(grossOf(delta/r2,bookTax,rec.taxRate)*100)/100;
       }
       rec.planAmountNet=Math.round(baseNet*100)/100;
@@ -3074,9 +3205,9 @@ rec.confirmBy=rec.confirmStatus==='已确认'?(rec.confirmBy||'导入确认'):''
     }
     const required=ent.fields.filter(f=>f.req);
     if(required.some(f=>rec[f.k]===''||rec[f.k]==null||(Array.isArray(rec[f.k])&&!rec[f.k].length))){skip++;return}
-if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxRate>0))||(rec.bookCurrency==='EUR'&&!(rec.bookFxRate>0)))){skip++;return}if(ek==='progress'&&DB.progress.some(t=>progressGroupKey(t)===progressGroupKey(rec)&&monthOf(t.month)===monthOf(rec.month))){skip++;problems.push('数据行 '+(index+1)+' 同月同工作项已存在');return}    const fingerprint=importKeyQA(ek,rec)
- if(known.has(fingerprint)||badRow(ek,rec)){skip++;problems.push('数据行 '+(index+1)+' 疑似重复或无效');return}
- known.add(fingerprint);rec.id=uid();DB[ek].unshift(rec);
+if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxRate>0))||(rec.bookCurrency==='EUR'&&!(rec.bookFxRate>0)))){skip++;return}if(ek==='progress'&&DB.progress.some(t=>progressGroupKey(t)===progressGroupKey(rec)&&monthOf(t.month)===monthOf(rec.month))){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 同月同工作项已存在');return}    const fingerprint=importKeyQA(ek,rec)
+ if(known.has(fingerprint)||badRow(ek,rec)){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 疑似重复或无效');return}
+ known.add(fingerprint);if(IMPORT.sources)rec.excelSource=IMPORT.sources[index];rec.id=uid();DB[ek].unshift(rec);
     if(ek==='projects'&&rec.supplierNames){
       const names=String(rec.supplierNames).split(/[、,，;；\/|]+/).map(x=>x.trim()).filter(Boolean);
       const svc=String(rec.serviceInfo||'').trim();
@@ -3090,12 +3221,12 @@ if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxR
     ok++;
   });
 
- if(skip||!ok||!confirmBox('将写入 '+ok+' 条记录。核对来源与重复项后确认导入？')){
+ if(skip||!ok||!confirmBox('来源未变跳过 '+(IMPORT.same||0)+' 条，将写入 '+ok+' 条记录。核对来源与重复项后确认导入？')){
  DB=before;IMPORT.created={}
  return toast('整批未写入，异常或重复 '+skip+' 条 '+problems.slice(0,4).join('；'),'err')
  }
   if(ok&&['contracts','payments','projectSuppliers'].indexOf(IMPORT.entKey)>=0)matchAllSuppliers(false);
-  saveState(true,'工程导入');closeModal();refreshAll();
+  rememberGrid();saveState(true,'工程导入');closeModal();refreshAll();
   toast('导入完成：成功 '+ok+' 条'+(skip?'，跳过 '+skip+' 条（必填项缺失）':''));
 }
 /* 联合导入：一行同时建项目档案、供应商档案与项目供应商关联 */
@@ -3151,7 +3282,7 @@ function commitPairImport(before){
     ok++;
   });
   if(skip||!ok||!confirmBox('确认写入 '+ok+' 组关联？')){DB=before;IMPORT.created={};return toast('整批未写入，请检查项目名、供应商名及选择','err')}
-  saveState(true,'工程导入');closeModal();refreshAll();
+  rememberGrid();saveState(true,'工程导入');closeModal();refreshAll();
   toast('联合导入完成：'+ok+' 组项目与供应商'+(skip?'，跳过 '+skip+' 行（缺项目名或供应商名）':''));
 }
 
@@ -3237,7 +3368,7 @@ function viewData(){
     '<div class="alert alert-ok"><span>⇪</span><div>金额表请明确填币种和外币正汇率；付款请填准确状态，进度请填月份、金额口径和账面币种。疑似重复或异常时整批退回。导入 Excel / CSV 后，系统按列名智能匹配字段，可自动为表格中出现的新项目、新供应商建档，并支持批量抽取金额、日期、进度等数值。</div></div>'+
     '<div class="doc-grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">'+counts.map(c=>
       '<div class="doc-card" style="padding:10px"><div class="dc-title">'+esc(c.t)+'</div><div class="stat-value" style="font-size:20px;margin-top:5px">'+c.n+'</div>'+
-      '<div class="dc-foot"><button class="btn btn-sm" onclick="openImportWizard()">导入</button><button class="btn btn-sm" onclick="exportCurrentCSV(\''+c.k+'\')">导出</button></div></div>').join('')+'</div>'+
+      '<div class="dc-foot"><button class="btn btn-sm" onclick="openImportWizard(\''+c.k+'\')">导入</button><button class="btn btn-sm" onclick="exportCurrentCSV(\''+c.k+'\')">导出</button></div></div>').join('')+'</div>'+
     '<button class="btn btn-primary" style="margin-top:14px;width:100%" onclick="openImportWizard()">＋ 开始导入表格</button></div></div></div>';
   return h;
 }
