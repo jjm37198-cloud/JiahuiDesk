@@ -8,10 +8,11 @@ if(!app.requestSingleInstanceLock())app.quit()
 else{
 app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
 app.whenReady().then(async()=>{
- if(process.platform==='win32')app.setAppUserModelId('com.jm.accountingdesk.trial17')
+ if(process.platform==='win32')app.setAppUserModelId('com.jm.accountingdesk.trial18')
  const root=smoke?app.getPath('userData'):path.join(process.env.LOCALAPPDATA||app.getPath('userData'),'JMAccountingDesk')
- const fromBeta=require('node:fs').existsSync(path.join(root+'-Trial16','accounting.sqlite'))
- store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial17',fromBeta?root+'-Trial16':root,()=>dialog.showMessageBoxSync({message:fromBeta?'复制 Beta 2 试用库到独立融合库？':'复制正式版数据到独立融合库？',detail:'仅复制本机数据库和其中的附件。正式库不变，试用期间的修改不会同步回去。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
+ const source=[root+'-Trial17',root+'-Trial16',root].find(d=>require('node:fs').existsSync(path.join(d,'accounting.sqlite')))||root
+ store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial18',source,()=>dialog.showMessageBoxSync({message:'复制已有数据到独立试用库？',detail:'来源：'+source+'。仅复制数据库及库内附件，之后两份数据互不影响。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
+
  const safety=new (require('./safety.cjs'))(store)
  try{if(!safety.state.first)safety.patch({first:Date.now()})}catch(e){safety.state.error=e.message}
  function tick(){

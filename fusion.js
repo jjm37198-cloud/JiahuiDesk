@@ -1,10 +1,10 @@
 ;(()=>{
 const home=$('fh'),box=$('engineering'),side=$('side')
-const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人工作':{0:'工作事项总览',1:'日常工作',2:'SAP 与项目协作',3:'团队管理'},'工程管理':{dashboard:'工程总览',projects:'项目档案',documents:'工程资料',progress:'进度监控',payments:'付款管理'},'财务核算':{payables:'供应商应付比对',cip:'在建工程构成',transfer:'转固管理',assets:'固定资产',assetChanges:'资产变更记录'},'基础资料':{suppliers:'供应商',projectSuppliers:'项目供应商匹配',contracts:'合同台账'},'导入与核对':{ao:'安哥拉双表核对',7:'工作与财务导入',data:'工程数据与导入'},'工作助手':{9:'月度检查',10:'固定资料库',6:'周期工作',8:'工作月报',4:'工作复盘',5:'数据备份',audit:'操作日志'}}
+const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人工作':{0:'工作事项总览',1:'日常工作',2:'SAP 与项目协作',3:'团队管理'},'工程管理':{dashboard:'工程总览',projects:'项目档案',documents:'工程资料',progress:'进度监控',payments:'付款管理'},'财务核算':{ap:'应付账款分析',payables:'供应商应付比对',cip:'在建工程构成',transfer:'转固管理',assets:'固定资产',assetChanges:'资产变更记录'},'基础资料':{suppliers:'供应商',projectSuppliers:'项目供应商匹配',contracts:'合同台账'},'导入与核对':{ao:'安哥拉双表核对',7:'工作与财务导入',data:'工程数据与导入'},'工作助手':{9:'月度检查',10:'固定资料库',6:'周期工作',8:'工作月报',4:'工作复盘',5:'数据备份',audit:'操作日志'}}
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β1</small>'
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β2</small>'
 function mark(k){
  active=String(k)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+active))
@@ -14,7 +14,7 @@ function mark(k){
 function show(k){
  const work=/^\d+$/.test(k)||k==='ao'
  $('app').hidden=!work
- home.hidden=!['home','risk','audit'].includes(k)
+ home.hidden=!['home','risk','audit','ap'].includes(k)
  box.hidden=work||!home.hidden
  mark(k)
 }
@@ -26,6 +26,7 @@ function jump(k,pid,record){
  pending=null
  if(/^\d+$/.test(k))go(+k)
  else if(k==='ao'){go(7);aoReset(true);render()}
+ else if(k==='ap'){show(k);apView()}
  else if(k==='audit'){show(k);query='';pages=[0];logPage()}
  else if(k==='home'||k==='risk'){
   show(k)
@@ -37,6 +38,7 @@ function jump(k,pid,record){
  window.scrollTo(0,0)
 }
 window.fusionLoad=()=>{
+ apMode=apGroup=apQ=apCur=apStatus='';apPage=0;apSheets=[]
  info=null;pending=null
  frame=document.createElement('iframe')
  frame.title='工程财务'
@@ -188,7 +190,89 @@ Object.assign(window,{protectDesk,deskTab(j){queue=['全部','逾期','今日到
 }})
 setInterval(()=>{if(active==='home'&&info&&!home.hidden){const pos=$('priorityRows')?.scrollTop;summary('home');if(pos&&$('priorityRows'))$('priorityRows').scrollTop=pos}},60000)
 
+let apMode='',apGroup='',apQ='',apCur='',apStatus='',apPage=0,apSheets=[]
+function apExcel(sheet,i){
+ const cols=i===2?(apMode==='ledger'?[4,5,6,8,9]:[5,6,7]):sheet.rows[0].map((_,j)=>j).slice(i===1?2:i===3?2:1)
+ return {...sheet,rows:sheet.rows.map((row,j)=>row.map((v,k)=>j&&cols.includes(k)&&/^-?\d+(?:\.\d+)?$/.test(v)&&String(v).replace(/[^0-9]/g,'').length<=15?Number(v):v))}
+}
+window.apExport=()=>exportWorkbook('应付账款分析-'+(apMode==='ledger'?apSheets[0].name:day()),apSheets.map(apExcel))
+window.apChange=(key,value)=>{
+ if(key==='mode'){apMode=value;apQ=apCur=apStatus=''}
+ if(key==='group')apGroup=value
+ if(key==='query')apQ=value.trim()
+ if(key==='currency')apCur=value
+ if(key==='status')apStatus=value
+ apPage=key==='page'?value:0
+ apView()
+}
+function apView(){
+ const snapshots=batches.filter(b=>b.aoa&&b.kind===2).sort((a,b)=>b.end.localeCompare(a.end)||b.revision-a.revision)
+ const snap=snapshots.find(b=>b.group===apGroup)||snapshots[0]
+ if(!apMode)apMode=snap?'ledger':'project'
+ const ledger=apMode==='ledger',now=day(),{money,fmt}=Angola
+ const head=ledger?['供应商','末级科目','币种','期初方向','期初原币','累计借方','累计贷方','期末方向','期末原币','期末宽扎','复核','源行']:['供应商','项目','合同','单号','币种','确认金额','已核销','未核销','确认日','账龄','到期日','付款期限','匹配']
+ const rows=[],totals=new Map(),vendors=new Map(),ages=new Map()
+ const plus=(map,key,list)=>{
+  const prev=map.get(key)||list.map(()=>0n)
+  map.set(key,list.map((x,i)=>prev[i]+x))
+ }
+ const match=(r,c,s)=>(!apCur||apCur===c)&&(!apStatus||s.includes(apStatus))&&r.join(' ').toLowerCase().includes(apQ.toLowerCase())
+ const abs=x=>x<0n?-x:x
+ if(ledger&&snap){
+  const detail=batches.find(b=>b.group===snap.group&&b.kind===1)
+  const faults=new Set()
+  if(detail)for(const r of Angola.reconcile(snap.records,detail.records))if(r[4]!=='一致')faults.add(JSON.stringify(r.slice(0,3)))
+  for(const t of snap.records){
+   if(!/^2202/.test(t.code))continue
+   const c=t.currency,n=money(t.close),base=money(t.closeBase),dir=t.closeDir
+   const check=!detail||faults.has(JSON.stringify([t.code,t.vendor,c]))||['','Base'].some(k=>money(t['open'+k])+money(t['dr'+k])-money(t['cr'+k])!==money(t['close'+k]))?'待复核':'相符'
+   const row=[t.vendor,t.code,c,t.openDir,fmt(abs(money(t.open))),t.dr,t.cr,dir,fmt(abs(n)),fmt(abs(base)),check,t.line]
+   if(!match(row,c,[dir,check]))continue
+   rows.push(row)
+   const v=[n<0n?-n:0n,n>0n?n:0n,base<0n?-base:0n,base>0n?base:0n]
+   plus(totals,c,v);plus(vendors,JSON.stringify([t.vendor,c]),v)
+  }
+ }else if(!ledger&&engineering){
+  const db=engineering,index=k=>new Map(db[k].map(x=>[x.id,x])),projects=index('projects'),suppliers=index('suppliers'),contracts=index('contracts'),used=new Map()
+  for(const x of db.allocations||[])if(!x.voided)used.set(x.billId,(used.get(x.billId)||0n)+BigInt(x.cents))
+  const days=d=>validDate(d||'')?(Date.parse(now)-Date.parse(d))/86400000:null
+  const unit=100000000n
+  for(const b of db.payables){
+   const c=b.currency||'未知',v=suppliers.get(b.supplierId),p=projects.get(b.projectId),k=contracts.get(b.contractId)
+   const ok=v&&p&&k&&k.projectId===p.id&&k.supplierId===v.id&&(!k.currency||k.currency===c)&&['USD','EUR','AOA','CNY'].includes(c)
+   const amount=/^\d+(\.\d{1,2})?$/.test(String(b.amount))?money(String(b.amount)):0n
+   const paid=(used.get(b.id)||0n)*unit,left=amount-paid,age=days(b.confirmDate),late=days(b.dueDate)
+   const bad=amount<=0n||left<0n
+   const bucket=age==null||age<0?'账龄待核':age<=30?'0–30天':age<=60?'31–60天':age<=90?'61–90天':age<=180?'91–180天':age<=365?'181–365天':'超过一年'
+   const status=bad?'金额待核':!left?'已核销':late==null?'期限未知':late>0?'逾期':late===0?'今日到期':late>=-7?'7天内到期':'未到期'
+   const tag=ok?'已匹配':'待匹配'
+   const row=[v?.name||'待核',p?.name||'待核',k?.contractNo||k?.name||'待核',b.invoiceNo||b.id,c,bad?'待核':fmt(amount),fmt(paid),bad?'待核':fmt(left),b.confirmDate||'—',bucket,b.dueDate||'—',status+(status==='逾期'?' '+late+' 天':''),tag]
+   if(!match(row,c,[status,tag,bucket]))continue
+   rows.push(row)
+   if(bad)continue
+   if(left)plus(ages,JSON.stringify([c,bucket]),[left,late>0?left:0n])
+   const values=[amount,paid,left,late>0?left:0n,late!==null&&late<=0&&late>=-7?left:0n,!ok?left:0n]
+   plus(totals,c,values);plus(vendors,JSON.stringify([row[0],c,b.supplierId]),values)
+  }
+  rows.sort((a,b)=>(a[11].startsWith('逾期')?0:1)-(b[11].startsWith('逾期')?0:1)||a[10].localeCompare(b[10]))
+ }
+ const titles=ledger?['期末贷方原币','借方待查原币','贷方宽扎','借方待查宽扎']:['应付确认','已核销','尚未核销','其中逾期','今天至7天内','待匹配余额']
+ const sums=[['币种',...titles],...Array.from(totals,([c,a])=>[c,...a.map(fmt)])]
+ const byVendor=[['供应商','币种',...titles],...Array.from(vendors,([key,a])=>[...JSON.parse(key).slice(0,2),...a.map(fmt)])]
+ const label=ledger?(snap?snap.end+' 第'+snap.revision+'版':'无快照'):'工程 '+now
+ apSheets=[{name:label,rows:sums},{name:'供应商汇总',rows:byVendor},{name:'明细',rows:[head,...rows]}]
+ const aging=[['币种','账龄','未核销','其中逾期'],...Array.from(ages,([key,a])=>[...JSON.parse(key),...a.map(fmt)])]
+ if(!ledger)apSheets.push({name:'账龄分布',rows:aging})
+ const table=([h,...list])=>'<div style="overflow:auto;max-height:420px"><table style="white-space:nowrap;width:100%"><thead><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+list.map(r=>'<tr>'+r.map(x=>'<td style="padding:10px;color:'+(/^(逾期|待复核|待匹配|金额待核)/.test(x)?'#be3541':'inherit')+'">'+esc(String(x??''))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+ const select=(key,choices,current)=>'<select style="max-width:230px" onchange="apChange(\''+key+'\',this.value)">'+choices.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select>'
+ const tab=(name,m)=>button(name,"apChange('mode','"+m+"')",apMode===m?'primary':'')
+ const opts=ledger?['贷','借','平','待复核']:['逾期','今日到期','7天内到期','未到期','期限未知','已核销','待匹配','金额待核','账龄待核','0–30天','31–60天','61–90天','91–180天','181–365天','超过一年']
+ const pages=Math.max(1,Math.ceil(rows.length/100));apPage=Math.min(apPage,pages-1)
+ home.innerHTML='<div class=line><h1>应付账款分析</h1>'+button(ledger?'导入或核对双表':'查看应付与核销',ledger?"jump('ao')":"jump('payables')")+(rows.length?button('导出筛选结果 Excel','apExport()','primary'):'')+'</div><article><div class=row>'+tab('财务账面 · 2202','ledger')+tab('工程应付 · 账龄与到期','project')+'</div><p>'+(ledger?'每次只取一期余额表。贷方与借方分列，借方余额需复核。核对按科目、供应商、币种进行。':'截至 '+now+'，按确认日算账龄，按约定付款日判断逾期。仅扣除有效核销，未分配付款不抵减。待匹配余额包含在总额内，金额待核行不计入。')+'</p><div class=row>'+(ledger&&snap?select('group',snapshots.map(b=>[b.group,b.end+' · 第'+b.revision+'版']),snap.group):'')+select('currency',[['','全部币种'],...['USD','CNY','EUR','AOA'].map(c=>[c,c])],apCur)+select('status',[['','全部状态'],...opts.map(v=>[v,v])],apStatus)+'<input id="apQ" style="max-width:210px" placeholder="供应商、科目或合同" value="'+esc(apQ)+'" onkeydown="if(event.key===\'Enter\')apChange(\'query\',this.value)">'+button('查询',"apChange('query',document.getElementById('apQ').value)")+button('清空筛选',"apChange('mode','"+apMode+"')")+'</div></article>'+(rows.length?'<article><h3>分币种汇总 · '+esc(label)+'</h3>'+table(sums)+'</article>'+(!ledger&&ages.size?'<article><h3>未核销账龄分布</h3>'+table(aging)+'</article>':'')+'<article><details><summary>供应商汇总 · '+vendors.size+' 组</summary>'+table(byVendor)+'</details></article><article><div class=line><h3>明细 · '+rows.length+' 条</h3>'+(apPage?button('上一页',"apChange('page',"+(apPage-1)+")"):'')+(apPage+1<pages?button('下一页',"apChange('page',"+(apPage+1)+")"):'')+'</div>'+table([head,...rows.slice(apPage*100,apPage*100+100)])+'</article>':'<article><h3>'+(ledger&&!snap?'请先在安哥拉双表核对中保存两张表':!ledger&&!engineering?.payables?.length?'请先在供应商应付比对中导入应付确认记录':'没有符合条件的明细，请检查筛选和数据来源')+'</h3></article>')
+}
+
 function summary(k){
+ if(k==='ap')return apView()
  const {sum,issues:list,projects,pending}=info,tasks=data.map((x,i)=>({...x,i})),open=tasks.filter(t=>!t.done&&t.status!=='已完成').sort((x,y)=>(x.due||'9999').localeCompare(y.due||'9999'))
  const now=new Date(),day=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),late=open.filter(x=>x.due&&(x.due.slice(0,10)<day||x.due===day&&x.clock&&x.clock<now.toTimeString().slice(0,5))),risk=k==='risk'
  issues=[...list,...priorities(engineering,day)]

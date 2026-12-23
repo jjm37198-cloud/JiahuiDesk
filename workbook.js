@@ -84,7 +84,7 @@ function excelDate(num,date1904){
 function extractSheet(xml,strings){
  let out=[],row,number=0,cell,ix=-1,read='',skip=false,count=0
  parse(xml,(tag,a)=>{
-  if(tag==='row'){row=[];number=Number(a.r)||number+1;ix=-1}
+  if(tag==='row'){check(!/^(1|true)$/i.test(a.hidden||''),'第 '+(a.r||number+1)+' 行被隐藏，请人工复核，取消隐藏或将可见行复制到新表后导入');row=[];number=Number(a.r)||number+1;ix=-1}
   if(tag==='c'&&row){ix=a.r?getColumn(a.r):ix+1;cell={type:a.t||'n',v:'',f:false}}
   if(!cell)return
   if(tag==='rPh')skip=true

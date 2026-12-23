@@ -36,12 +36,24 @@ module.exports=class Safety{
   if(!folder)return
   try{
    if(!fs.statSync(folder).isDirectory())throw Error('第二目录不可用')
-   if(mirror&&date(mirror)===date(t)&&fs.existsSync(path.join(folder,'backup-'+date(t)+'.json'))){
-    if(problem)this.patch({problem:''})
-    return
+   const file=path.join(folder,'backup-'+date(t)+'.json')
+   const hash=data=>crypto.createHash('sha256').update(data).digest('hex')
+   let warning=''
+   if(mirror&&date(mirror)===date(t)){
+    if(fs.existsSync(file)){
+     const st=fs.statSync(file),stamp=[file,st.size,st.mtimeMs,st.ctimeMs,this.state.digest].join('|')
+     if(this.state.digest&&(this.checked===stamp||hash(fs.readFileSync(file))===this.state.digest)){
+      this.checked=stamp
+      if(problem&&!problem.startsWith('已重建'))this.patch({problem:''})
+      return
+     }
+     fs.renameSync(file,file+'.'+crypto.randomUUID()+'.unverified')
+     warning='已重建第二备份，原副本校验异常或缺少校验值，已保留为 .unverified，请复核'
+    }else warning='已重建缺失的第二备份，请检查备份目录'
    }
-   atomic(path.join(folder,'backup-'+date(t)+'.json'),this.s.exportJSON())
-   this.patch({mirror:t,problem:''})
+   const body=this.s.exportJSON()
+   atomic(file,body)
+   this.patch({mirror:t,digest:hash(body),problem:warning})
   }catch(e){const msg='第二目录备份失败 · '+e.message;if(problem!==msg)this.patch({problem:msg})}
  }
  info(t=Date.now()){

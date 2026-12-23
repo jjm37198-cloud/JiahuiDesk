@@ -1604,7 +1604,7 @@ function wireFxFields(){
     const cur=curSel?curSel.value:'AOA';
     const rate=rateEl&&rateEl.value!==''?Number(rateEl.value):curMeta(cur).defaultRate;
     const amt=amtEl&&amtEl.value!==''?Number(amtEl.value):0;
-    if(aoaEl)aoaEl.value=cur==='AOA'?Math.round(amt):Math.round(amt*rate);
+    if(aoaEl)aoaEl.value=fxRounded(amt,cur==='AOA'?1:rate)/100;
     if(glEl&&crEl){
       const cr=crEl.value!==''?Number(crEl.value):rate;
       glEl.value=cur==='AOA'?0:Math.round(amt*(rate-cr));
@@ -1673,7 +1673,25 @@ function collectForm(entKey,root){
   return out;
 }
 function validMoney(n){return n!=null&&n!==''&&n>=0&&Number.isSafeInteger(Math.round(n*100))&&Math.abs(n*100-Math.round(n*100))<0.00001}
+function fxRounded(amount,rate){
+ function parts(n){
+  const [raw,e='0']=String(n).toLowerCase().split('e'),[a,b='']=raw.split('.')
+  return [BigInt(a+b),b.length-Number(e)]
+ }
+ if(!Number.isFinite(+amount)||!Number.isFinite(+rate))return NaN
+ const [a,i]=parts(+amount),[b,j]=parts(+rate),scale=i+j
+ const n=a*b*100n,den=10n**BigInt(Math.max(0,scale))
+ return Number(scale<0?n*10n**BigInt(-scale):(n+den/2n)/den)
+}
+function fxCheck(r){
+ if(r.currency==='AOA'&&r.fxRate!=null&&r.fxRate!==''&&Number(r.fxRate)!==1)return '宽扎汇率须为 1，请人工复核'
+ if(r.amountAOA==null||r.amountAOA==='')return
+ const wanted=fxRounded(r.amount,fxRateOf(r.currency,r.fxRate))
+ if(!validMoney(r.amountAOA)||!Number.isSafeInteger(wanted)||Math.round(r.amountAOA*100)!==wanted)
+ return '折合金额 '+r.amountAOA+' AOA 与按汇率计算的 '+(wanted/100).toFixed(2)+' AOA 不符，请人工复核原表后重新导入'
+}
 function badRow(k,r,id){
+ if(['payments','contracts','cip'].includes(k)&&r.amount!=null){const issue=fxCheck(r);if(issue)return issue}
  if(k==="payments"&&!PAY_STATUS.includes(r.status))return "付款状态不明确"
  if(['payments','payables'].includes(k)&&(!validMoney(r.amount)||!+r.amount))return '金额须为正数，最多两位小数'
  if(k==='assets'&&(!validMoney(r.originalValue)||!validMoney(r.accumulatedDepreciation||0)||+r.originalValue<Number(r.accumulatedDepreciation||0)||DB.assets.some(x=>x.cardNo===r.cardNo&&x.id!==id)))return '请核对资产原值、累计折旧和卡片号'
@@ -2898,6 +2916,9 @@ function selectSheet(){
  try{
   if(imp.wb){
    const ws=imp.wb.Sheets[imp.wb.SheetNames[imp.sheet]]
+   const hidden=(ws['!rows']||[]).flatMap((r,i)=>r?.hidden?[i+1]:[])
+   imp.blocked=hidden.length>0
+   if(imp.blocked)throw Error('检测到 '+hidden.length+' 个隐藏行（第 '+hidden.slice(0,5).join('、')+' 行），已阻止导入。请人工复核，取消隐藏或复制可见行到新表。')
    const range=XLSX.utils.decode_range(ws['!ref']||'A1')
    if(range.e.r>50049||range.e.c>511)throw Error('工作表区域过大，请删除多余空行空列')
    imp.grid=XLSX.utils.sheet_to_json(ws,{header:1,range:0,raw:false,defval:'',blankrows:true})
@@ -3028,7 +3049,7 @@ function parseImportFile(){
   IMPORT.entKey=$('#impEnt').value;IMPORT.autoCreate=$('#impAutoCreate').checked;
   IMPORT.paste=$('#impPaste').value;IMPORT.line=$('#impLine').value
   if(IMPORT.paste.trim()){
-   try{IMPORT.wb=null;IMPORT.grid=pasteGrid(IMPORT.paste);IMPORT.fileName='Excel 粘贴';selectSheet()}catch(e){toast(e.message,'err')}
+   try{IMPORT.wb=null;IMPORT.blocked=false;IMPORT.grid=pasteGrid(IMPORT.paste);IMPORT.fileName='Excel 粘贴';selectSheet()}catch(e){toast(e.message,'err')}
    return
   }
   if(!IMPORT.file){toast('请先选择表格文件','err');return}
@@ -3036,7 +3057,7 @@ function parseImportFile(){
   reader.onload=()=>{
     try{
       if(typeof XLSX==='undefined'){toast('Excel 解析组件未加载，请改用 CSV 文件','err');return}
-      const wb=XLSX.read(new Uint8Array(reader.result),{type:'array',raw:true,cellDates:false,cellNF:true});
+      const wb=XLSX.read(new Uint8Array(reader.result),{type:'array',raw:true,cellDates:false,cellNF:true,cellStyles:true});
       IMPORT.wb=wb;IMPORT.sheet=0;IMPORT.fileName=IMPORT.file.name
       if(wb.SheetNames.length===1)selectSheet()
       else openModal({title:'选择工作表',body:'<select id="impSheet">'+wb.SheetNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('')+'</select>',onConfirm:()=>{IMPORT.sheet=Number($('#impSheet').value);selectSheet()}})
@@ -3106,6 +3127,7 @@ function importKeyQA(k,r){
 function commitImport(){
  const before=DB,original=IMPORT
  try{
+  if(IMPORT.blocked)throw Error("隐藏行须人工复核")
   reviewColumns(IMPORT)
   if(IMPORT.identity>=0&&IMPORT.ignored?.has(IMPORT.identity))throw Error('唯一编号列不能同时忽略')
   if(IMPORT.lastIdentity>=0&&IMPORT.identity!==IMPORT.lastIdentity)throw Error('本表上次使用唯一编号，请重新选择第 '+(IMPORT.lastIdentity+1)+' 列，防止重复追加')
@@ -3173,7 +3195,7 @@ else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=tr
     if(['contracts','payments','cip'].indexOf(ek)>=0){
       rec.currency=normalizeCurrency(rec.currency)||defaults[ek].currency;
       rec.fxRate=fxRateOf(rec.currency,rec.fxRate);
-      if(rec.amountAOA==null)rec.amountAOA=Math.round(amountAOA(rec.amount,rec.currency,rec.fxRate)*100)/100;
+      if(rec.amountAOA==null)rec.amountAOA=fxRounded(rec.amount,rec.fxRate)/100;
     }
     // 合同 / 在建工程：税口径标准化 + 不含税金额自动折算
     if(ek==='contracts'||ek==='cip'){
@@ -3191,7 +3213,7 @@ else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=tr
     }
     if(ek==='payables'){
       rec.currency=normalizeCurrency(rec.currency)||defaults.payables.currency;
-      rec.confirmDate=toDate(rec.confirmDate)||today();
+      rec.confirmDate=toDate(rec.confirmDate)||'';
       if(!rec.supplierId&&rec.payee)rec.supplierId=findSupplierByName(rec.payee)?.id||findOrCreateRef('suppliers',rec.payee);
     }
     if(ek==='progress'){
@@ -3367,6 +3389,7 @@ function historyQA(){
   prior.get(k).push(r)
   if(!r.valid||r.invalid)line(r.status,r,r.tip)
  }
+ for(const p of DB.payments)if(fxCheck(p))line('折算待复核',p,fxCheck(p))
  for(const list of prior.values()){
   const old=list.reduce((n,x)=>n+Math.round(x.diff*100),0)
   if(list.length>1&&old===0&&list.some(r=>r.diff!==0))
@@ -3575,6 +3598,7 @@ const rows=latestProgressRows(DB.progress),sum=weighted(rows,DB.progress),issues
 for(const a of DB.assets)if(badRow('assets',a,a.id))issues.push({key:'asset'+a.id,record:a.id,project:'固定资产',pid:'',view:'assets',title:'资产原值或折旧异常 · '+a.cardNo,note:'核对原值、累计折旧和卡片号，不自动改账',value:'待复核'})
 for(const r of rows){const s=progressStats(r,DB.progress),d=s.actualPercent-s.bookPercent
 if(Math.abs(d)>=10)issues.push({key:'g'+r.id,record:r.id,project:projName(r.projectId),pid:r.projectId,view:'progress',title:'核查进度偏差 · '+(r.taskName||r.stage),note:'形象 '+s.actualPercent+'%　账面 '+s.bookPercent+'%',value:Math.abs(d).toFixed(2)+' 个百分点'})}
+for(const p of DB.payments)if(fxCheck(p))issues.push({key:'fx'+p.id,record:p.id,project:projName(p.projectId),pid:p.projectId,view:'payments',title:'付款折算待复核 · '+suppName(p.supplierId),detail:fxCheck(p)})
 for(const r of payableCompareRows().filter(x=>x.level==='danger'))issues.push({key:'p'+r.key,project:projName(r.projectId),pid:r.projectId,view:'payables',title:'核查'+r.status+' · '+suppName(r.supplierId),note:r.contract+" · "+r.tip,value:r.currency+' '+fmtNum(Math.abs(r.diff))})
 return {sum,issues,projects:DB.projects.length,pending:DB.progress.filter(x=>x.confirmStatus!=='已确认').length}
 }}

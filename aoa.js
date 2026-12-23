@@ -105,6 +105,6 @@ function sample(){return templates.map((h,k)=>({name:k?'明细账':'发生额及
  r.splice(k?15:21,7,...(i===1?[0,0,n,b]:[n,b,0,0]),dir,n,b)
  return r
  })]}))}
-return {parse,reconcile,sample}
+return {parse,reconcile,sample,money,fmt}
 })()
 if(typeof module!=='undefined')module.exports=Angola
