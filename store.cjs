@@ -41,6 +41,14 @@ function decodeCollection(raw){
  }
  return {meta:validate(v),docs:v.docs||[],blobs}
 }
+function engineeringPart(engineering){
+ if(engineering==null)return {}
+ for(const field of ['projects','suppliers','projectSuppliers','contracts','documents','progress','payments','payables','cip','transfers','assets','assetChanges']){
+ const list=engineering[field]
+ if(!Array.isArray(list)||list.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('工程数据格式不正确 '+field)
+ }
+ return {engineering}
+}
 function validate(v){
  const valid=r=>r&&typeof r==='object'&&!Array.isArray(r)&&Object.values(r).every(x=>typeof x==='string')&&typeof r.module==='string'&&['高','中','低'].includes(r.priority)&&['待开始','进行中','已完成'].includes(r.status)
  if(!Array.isArray(v?.data)||!v.data.every(r=>valid(r)&&r.id&&r.title)||new Set(v.data.map(r=>r.id)).size!==v.data.length||(v.draft!=null&&!valid(v.draft)))throw Error('文件格式不匹配或记录重复')
@@ -60,7 +68,7 @@ function validate(v){
  const record=r=>r&&typeof r==='object'&&!Array.isArray(r)&&Object.values(r).every(str)&&r.period&&r.code
  if(!rows(batches,b=>b&&str(b.id)&&b.id&&[0,1,2].includes(b.kind)&&[b.name,b.sheet,b.date,b.time].every(str)&&Number.isSafeInteger(b.count)&&b.count>=0&&Array.isArray(b.records)&&b.records.every(record)&&b.records.length===(b.kind===0?0:b.count)))throw Error('导入批次无效或重复')
  if(!rows(reports,r=>r&&str(r.month)&&iso(r.month+'-01')&&str(r.time)&&str(r.text)&&(r.auto===undefined||typeof r.auto==='boolean'),'month'))throw Error('月报记录无效或重复')
- return JSON.stringify({data:v.data,draft:v.draft??null,members,projects,rules,batches,reports,...validateTools(v,rows,str,iso)})
+ return JSON.stringify({data:v.data,draft:v.draft??null,members,projects,rules,batches,reports,...validateTools(v,rows,str,iso),...engineeringPart(v.engineering)})
 }
 function check(db){
  if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||![1,2].includes(db.prepare('pragma user_version').get().user_version))throw Error('文件损坏或版本不兼容')
@@ -70,7 +78,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='1.6.0-beta.2'){
+ constructor(root,version='1.7.0-beta.1'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)

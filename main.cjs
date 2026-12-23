@@ -8,9 +8,10 @@ if(!app.requestSingleInstanceLock())app.quit()
 else{
 app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
 app.whenReady().then(async()=>{
- if(process.platform==='win32')app.setAppUserModelId('com.jm.accountingdesk.trial16')
+ if(process.platform==='win32')app.setAppUserModelId('com.jm.accountingdesk.trial17')
  const root=smoke?app.getPath('userData'):path.join(process.env.LOCALAPPDATA||app.getPath('userData'),'JMAccountingDesk')
- store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial16',root,()=>dialog.showMessageBoxSync({message:'复制正式版数据到独立试用库？',detail:'仅复制本机数据库和其中的附件。正式库不变，试用期间的修改不会同步回去。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
+ const fromBeta=require('node:fs').existsSync(path.join(root+'-Trial16','accounting.sqlite'))
+ store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial17',fromBeta?root+'-Trial16':root,()=>dialog.showMessageBoxSync({message:fromBeta?'复制 Beta 2 试用库到独立融合库？':'复制正式版数据到独立融合库？',detail:'仅复制本机数据库和其中的附件。正式库不变，试用期间的修改不会同步回去。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
  function tick(){try{store.tick();problem=''}catch(e){problem=e.message}}
  tick();setInterval(tick,60000);powerMonitor.on('resume',tick)
  win=new BrowserWindow({width:1380,height:900,minWidth:860,minHeight:620,show:!smoke,autoHideMenuBar:true,webPreferences:{backgroundThrottling:false,preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}})
@@ -40,7 +41,7 @@ app.whenReady().then(async()=>{
  ipcMain.on('desk',(e,op,k,v)=>{
  try{
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
- const ops={op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v),info:()=>({items:store.list(),problem}),manual:()=>store.copy('manual'),restore:()=>store.recover(k),import:()=>store.replace(k),folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
+ const ops={testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v),info:()=>({items:store.list(),problem}),manual:()=>store.copy('manual'),restore:()=>store.recover(k),import:()=>store.replace(k),folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
  if(!Object.hasOwn(ops,op))throw Error('无效操作')
  e.returnValue={value:ops[op]()}
  }catch(err){e.returnValue={error:err.message}}
@@ -48,6 +49,7 @@ app.whenReady().then(async()=>{
  await win.loadFile('index.html')
  if(smoke){
  const result=await win.webContents.executeJavaScript(`(async()=>{
+   await fusionCheck()
    go(1);tabAt(2);edit()
    const ledger=document.getElementById('editor')
    ledger.elements.book.value='105.50';ledger.elements.actual.value='100.25'

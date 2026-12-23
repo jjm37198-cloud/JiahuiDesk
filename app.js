@@ -118,9 +118,11 @@ function enrichExamples(){
  projects=[{name:'SAP项目',goal:'梳理财务业务流程，完成科目映射及上线验收。',lead:'陈明',target:day(28),state:'进行中',phase:'蓝图设计'}]
 }
 
+let engineering;
 function load(){
  aoReset()
  let v=JSON.parse(desk('read',key())||'null')
+ engineering=v?.engineering; if(typeof fusionLoad==="function")fusionLoad()
  docs=v?.docs??(demo?sampleDocs():[])
  deadlineTrial=0;reminder=v?.reminder||defaultReminder();checkMonth=day().slice(0,7);checkTab=0;checkPerson='';checkModule='';vaultSearch='';vaultType='';vaultStar=false
  rules=v?.rules||[];batches=v?.batches||[];reports=v?.reports||[]
@@ -131,7 +133,7 @@ function load(){
  }
  selectedProject='SAP项目';syncProject();showArchive=false;render()}
 function write(k,v){try{desk('write',k,v);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
-function save(){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder})))return true;load();return false}
+function save(){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering})))return true;load();return false}
 
 
 function switchMode(){if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
@@ -479,7 +481,8 @@ function slice14(list){
 }
 function pages14(list){return pager14(pageSlice,list.length,'pageSlice')}
 function render(){
- $('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>试用版 1.6.0 β2</small>'
+ if(typeof fusionPersonal==="function")fusionPersonal(page);
+ if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 1.7 β1</small>'
  $('crumb').textContent='独立试用库　 /　 '+pages[page];$('mode').textContent=demo?'示例模式 · 开始使用':'查看示例'
  const shortcut=page===10?plus('添加资料','docEditor()'):page===9?button('预览月度提醒','showReminder(true)')+plus('新建事项','edit()'):page===6?plus('新建规则','openRule()'):page===4?button('生成工作月报','go(8)','primary'):page===1?button('Excel 导入','go(7)','quick'):page===3?plus('添加人员','memberEdit()'):page===2?plus('新建项目','projectInfo()'):page===0?button('添加人员','memberEdit()','quick')+button('分配工作','delegateTask()','quick'):''
  const create=page>=4||page===3?'':plus(page===0?'新建事项':newNames[currentModule()],'edit()',page===0||page===1?'primary':'')
@@ -1559,11 +1562,11 @@ function refresh(){
  }catch(e){$('stamp').textContent='无法读取备份：'+e.message}
 }
 function recover(op,value){
- if(!confirm('将替换个人事项、人员、项目、周期规则、导入数据、月报、固定资料、提醒设置与草稿。软件会先备份当前数据，确认继续？'))return
+ if(!confirm('将替换个人事项、人员、项目、周期规则、导入数据、月报、固定资料、工程台账、提醒设置与草稿（旧备份没有工程数据时将清空工程台账）。软件会先备份当前数据，确认继续？'))return
  try{desk(op,value);load();generateCycles(true);render();refresh();alert('恢复成功，共 '+data.length+' 条事项')}catch(e){alert('恢复失败：'+e.message)}
 }
 function backup(){
- $('app').innerHTML+='<br><div class=panel><h3>个人数据库 · SQLite</h3><p>事项、人员、项目、草稿、周期规则、导入数据、月报、提醒设置和固定资料均保存在本机。归档文件包含在快照及 JSON 备份中，网址仅保存链接。运行期间自动创建小时、每日、每周和每月恢复点。关机后下次启动补做当前快照。手动及恢复前备份不会自动清理。</p>'+(demo?'<p>请返回个人模式管理备份。</p>':'<nav><button class=primary id=manual>立即备份</button><button id=folder>打开备份目录</button><button id=exportJson>导出 JSON</button><button id=importJson>导入 JSON</button><input hidden id=file type=file accept=".json"></nav><p>请定期把 JSON 另存到安全的其他磁盘。导入会替换个人数据。</p><table><thead><tr><th>备份类型</th><th>备份时间</th><th>操作</th></tr></thead><tbody id=copies></tbody></table>')+'</div>'
+ $('app').innerHTML+='<br><div class=panel><h3>个人数据库 · SQLite</h3><p>事项、人员、项目、草稿、周期规则、导入数据、月报、工程台账、提醒设置和固定资料均保存在本机。归档文件包含在快照及 JSON 备份中，网址仅保存链接。运行期间自动创建小时、每日、每周和每月恢复点。关机后下次启动补做当前快照。手动及恢复前备份不会自动清理。</p>'+(demo?'<p>请返回个人模式管理备份。</p>':'<nav><button class=primary id=manual>立即备份</button><button id=folder>打开备份目录</button><button id=exportJson>导出 JSON</button><button id=importJson>导入 JSON</button><input hidden id=file type=file accept=".json"></nav><p>请定期把 JSON 另存到安全的其他磁盘。导入会替换个人数据。</p><table><thead><tr><th>备份类型</th><th>备份时间</th><th>操作</th></tr></thead><tbody id=copies></tbody></table>')+'</div>'
  if(demo)return
  $('app').innerHTML+='<div id=storage16 class="panel section14"></div>';storagePanel()
  $('manual').onclick=()=>{try{desk('manual');refresh();storagePanel()}catch(e){alert('备份失败：'+e.message)}}

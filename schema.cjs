@@ -36,13 +36,13 @@ function sync(db,k,raw){
    db.prepare('DELETE FROM '+table+' WHERE space=? AND rid=?').run(k,key)
   }
  }
- const meta=JSON.stringify({orders,draft:v.draft,reminder:v.reminder})
+ const meta=JSON.stringify({orders,draft:v.draft,reminder:v.reminder,engineering:v.engineering})
  db.prepare('INSERT INTO desk(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v<>excluded.v').run(k,meta)
 }
 function read(db,k){
  const raw=db.prepare('SELECT v FROM desk WHERE k=?').get(k)?.v
  if(!raw||k==='personal'||db.prepare('pragma user_version').get().user_version===1)return raw??null
- const {orders,draft,reminder}=JSON.parse(raw),v={}
+ const {orders,draft,reminder,engineering}=JSON.parse(raw),v={}
  for(const [name,[table]] of Object.entries(keys)){
   const rows=new Map(db.prepare('SELECT rid,body FROM '+table+' WHERE space=?').all(k).map(r=>[r.rid,r.body]))
   v[name]=orders[name].map(id=>{
@@ -57,7 +57,7 @@ function read(db,k){
   if(rows.size)throw Error('记录索引不一致')
   if(name==='data')v.draft=draft
  }
- return JSON.stringify({...v,reminder})
+ return JSON.stringify({...v,reminder,engineering})
 }
 function migrate(db,validate){
  db.exec('BEGIN IMMEDIATE')
