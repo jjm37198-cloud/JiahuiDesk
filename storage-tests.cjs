@@ -42,6 +42,12 @@ try{
  assert.deepEqual(JSON.parse(store.get(key)),updated)
  assert.deepEqual(store.file(key,'f').bytes,raw)
  assert(store.health()>=2)
+ store.copy('manual')
+ const manual=store.list().find(x=>x.type==='manual').name
+ const testFile=path.join(store.dir,manual),bytes=fs.readFileSync(testFile)
+ fs.writeFileSync(testFile,'broken')
+ assert.throws(()=>store.health(),e=>e.message.includes(manual))
+ fs.writeFileSync(testFile,bytes);assert(store.health()>=2)
  const id=store.snaps.manifest(kept)[0]
  fs.writeFileSync(store.snaps.object(id),'broken')
  assert.throws(()=>store.recover(kept))

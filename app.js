@@ -748,10 +748,18 @@ function autoMapping(header,kind){
  const map={}
  for(const k of keys14[kind]){
   const names=[labels14[k],...(aliases[k]||[])].map(headerKey)
-  const i=header.cells.findIndex(c=>c&&names.includes(headerKey(c.text)))
-  if(i>=0)map[k]=i
+  const hits=[]
+  header.cells.forEach((c,i)=>{if(c?.text&&names.includes(headerKey(c.text)))hits.push(i)})
+  if(hits.length===1)map[k]=hits[0]
  }
+ const used=Object.values(map)
+ for(const k of Object.keys(map))if(used.indexOf(map[k])!==used.lastIndexOf(map[k]))delete map[k]
  return map
+}
+function extraColumns(s){
+ const cols=new Set()
+ for(let i=s.header;i<s.raw.length;i++)s.raw[i].cells.forEach((c,j)=>{if(c?.text)cols.add(j)})
+ return [...cols].filter(j=>!Object.values(s.map).includes(j))
 }
 function excelAmount(v){
  let s=String(v).normalize('NFKC').trim().replace(/^[¥￥]/,'').replace(/^\((.+)\)$/,'-$1')
@@ -821,6 +829,8 @@ function toRecord(row,kind,map,from1904=false){
 }
 function precheck(input){
  const {kind,raw,header,map}=input
+ const remaining=extraColumns(input).filter(j=>!input.ignored?.has(j))
+ if(remaining.length)throw Error('请人工匹配或逐列确认忽略第 '+remaining.map(j=>j+1).join('、')+' 列')
  const relevant=Object.values(map)
  if(relevant.length!==new Set(relevant).size)throw Error('同一列匹配了多项，请在字段匹配中调整。')
  const missing=required14[kind].filter(k=>map[k]==null&&!(kind===1&&k==='period'&&map.voucherDate!=null))
@@ -980,9 +990,9 @@ async function readSheet(i){
 }
 function remap(k,h){
  const s=importState;if(!s?.raw?.length)return
- s.kind=k??s.kind;s.header=h??s.header;s.map=autoMapping(s.raw[s.header],s.kind);s.onlyIssues=false;s.previewPage=0;importMessage='';render()
+ s.kind=k??s.kind;s.header=h??s.header;s.ignored=new Set();s.map=autoMapping(s.raw[s.header],s.kind);s.onlyIssues=false;s.previewPage=0;importMessage='';render()
 }
-function mapColumn(key,val){const s=importState;if(val==='')delete s.map[key];else s.map[key]=Number(val);s.previewPage=0;s.mapOpen=true;render()}
+function mapColumn(key,val){const s=importState;s.ignored=new Set();if(val==='')delete s.map[key];else s.map[key]=Number(val);s.previewPage=0;s.mapOpen=true;render()}
 function renderMapping(s){
  const kind=s.kind,header=s.raw[s.header]
  let info,error=''
@@ -992,7 +1002,8 @@ function renderMapping(s){
  const mapped=Object.keys(s.map).length
  const controls=keys14[kind].map(k=>'<label>'+labels14[k]+(required14[kind].includes(k)?' *':'')+
  '<select onchange="mapColumn(\''+k+'\',this.value)"><option value="">不导入</option>'+header.cells.map((c,j)=>c?.text?'<option value="'+j+'" '+(s.map[k]===j?'selected':'')+'>'+(j+1)+' · '+esc(c.text)+'</option>':'').join('')+'</select></label>').join('')
- const lead='<p class=muted>'+duplicateRule+' 重复键不覆盖旧记录。'+(kind===0?' 空白负责人默认为我，模块默认为账务审核，金额成对出现时默认为台账核对。未填创建日期时，按完成日期或导入日期记入新增。':' 空白币种默认 CNY，请核对辅助核算列。')+'</p>'+
+ const review=extraColumns(s).map(j=>'<label style="display:block"><input type="checkbox" '+(s.ignored?.has(j)?'checked':'')+' onchange="if(this.checked)importState.ignored.add('+j+');else importState.ignored.delete('+j+');render()">已核对，忽略第 '+(j+1)+' 列 · '+esc(header.cells[j]?.text||'无表头')+'</label>').join('')
+ const lead=review+'<p class=muted>'+duplicateRule+' 重复键不覆盖旧记录。'+(kind===0?' 空白负责人默认为我，模块默认为账务审核，金额成对出现时默认为台账核对。未填创建日期时，按完成日期或导入日期记入新增。':' 空白币种默认 CNY，请核对辅助核算列。')+'</p>'+
  '<details '+(error||s.mapOpen?'open':'')+' class=mapbox ontoggle="if(importState)importState.mapOpen=this.open"><summary>核对字段匹配 · 已匹配 '+mapped+' 列，带 * 为必填</summary><div class=mapgrid>'+controls+'</div></details>'
  if(error)return lead+'<p class=danger>'+esc(error)+'</p>'
  const list=s.onlyIssues?info.problems:info.entries
@@ -1030,7 +1041,7 @@ function commitBatch(s,ok){
 function applyImport(){
  const s=importState
  if(!s?.raw||s.working)return
- const info=precheck(s)
+ let info;try{info=precheck(s)}catch(e){alert(e.message);return}
  if(!info.ok.length||!confirm('将新增 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。'+(!s.kind?'新负责人会加入团队名单。':'')+(demo?'预览模式刷新后重置。':'导入前会创建本机备份。')))return
  if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，未导入。'+e.message);return}}
  if(!commitBatch(s,info.ok))return
@@ -1552,7 +1563,7 @@ function storagePanel(){
  }catch(e){p.textContent='空间检查异常，未清理。'+e.message}
 }
 function health16(){
- try{alert('数据库及归档文件校验通过，已验证 '+desk('health16')+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
+ try{alert('数据库、归档文件及完整备份校验通过，已验证 '+desk('health16')+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
 }
 function pin16(name,lock){
  try{desk('pin16',name,lock);refresh();storagePanel()}catch(e){alert(e.message)}

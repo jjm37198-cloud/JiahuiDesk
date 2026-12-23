@@ -1785,6 +1785,13 @@ function openEntityForm(entKey,id,afterSave,extraDefaults){
 function deleteEntity(entKey,id){
   if(inUse(entKey,id))return toast('请先撤销关联核销，再删除此记录','err')
   if(!confirmBox('确定删除这条'+ENTITIES[entKey].title+'记录？此操作不可撤销。'))return;
+  const removed=DB[entKey].find(x=>x.id===id)
+  if(removed){
+   DB.settings??={}
+   const deleted=DB.settings.deletedExcel??={}
+   deleted[JSON.stringify([entKey,'row',importKeyQA(entKey,removed)])]=true
+   if(removed.excelSource)deleted[JSON.stringify([entKey,'id',removed.excelSource.key])]=true
+  }
   DB[entKey]=DB[entKey].filter(x=>x.id!==id);
   if(entKey==='suppliers'||entKey==='projects'){
     const key=entKey==='suppliers'?'supplierId':'projectId';
@@ -2726,7 +2733,7 @@ const FIELD_ALIASES={
     location:['项目地点','地点','建设地点'],description:['项目说明','说明','备注','简介'],
     supplierNames:['供应商名称','供应商','承包单位','乙方','供货单位','施工单位','服务单位'],
     serviceInfo:['服务内容','提供的服务','合作角色','服务类型','承包内容','供货内容','工作内容','服务范围']},
-  suppliers:{name:['供应商名称','供应商','单位名称','公司名称','name'],code:['供应商编码','编码','编号','code'],
+  suppliers:{name:['供应商名称','供应商','单位名称','公司名称','name'],code:['供应商编号','供应商编码','编码','编号','code'],
     type:['类别','供应商类别','类型','分类'],contact:['联系人','联系人姓名'],phone:['联系电话','电话','手机'],
     address:['地址','公司地址','联系地址'],bankAccount:['银行账户','开户行及账号','账号'],note:['备注','说明']},
   projectSuppliers:{projectId:['所属项目','项目','项目名称','工程项目'],supplierId:['供应商','供应商名称','乙方','承包单位'],
@@ -2800,30 +2807,36 @@ const FIELD_ALIASES={
     beforeMonths:['变更前期限','变更前折旧期限'],afterMonths:['变更后期限','变更后折旧期限'],deltaDepreciation:['折旧额调整','折旧调整','调整金额'],
     newCardNo:['拆分后新卡片号','新卡片号','拆分卡片号'],reason:['变更原因','原因','事由'],note:['备注','说明']}
 };
-function normHeader(s){return String(s==null?'':s).replace(/[\s\u3000\(\)（）\[\]【】:：\-_/\\.,，。%％'"]/g,'').toLowerCase()}
+function normHeader(v){return String(v??'').normalize('NFKC').trim().toLowerCase()}
 function autoMapHeaders(headers,entKey){
-  const ent=ENTITIES[entKey],used={},map={};
-  headers.forEach((h,i)=>{
-    const nh=normHeader(h);if(!nh)return;let best=null,bestScore=0;
-    ent.fields.forEach(f=>{
-      if(used[f.k])return;
-      const cands=[f.l].concat(FIELD_ALIASES[entKey]&&FIELD_ALIASES[entKey][f.k]||[]).map(normHeader).filter(Boolean);
-      let score=0;
-      cands.forEach(c=>{
-        if(c===nh)score=Math.max(score,100);
-        else if(c.indexOf(nh)>=0||nh.indexOf(c)>=0)score=Math.max(score,72);
-        else{
-          let common=0;for(const ch of nh)if(c.indexOf(ch)>=0)common++;
-          const r=common/Math.max(nh.length,c.length,1);if(r>=0.5)score=Math.max(score,Math.round(50*r));
-        }
-      });
-      if(score>bestScore){bestScore=score;best=f}
-    });
-    if(best&&bestScore>=72){map[best.k]=i;used[best.k]=1}
-  });
-  return map;
+ const map={},seen=new Set()
+ headers.forEach((h,i)=>{
+  const name=normHeader(h)
+  if(!name||['金额','编号','名称','单价','数量合计'].includes(name))return
+  const fields=ENTITIES[entKey].fields.filter(f=>[f.l,...(FIELD_ALIASES[entKey]?.[f.k]||[])].some(x=>normHeader(x)===name))
+  if(fields.length!==1)return
+  const k=fields[0].k
+  if(seen.has(k))delete map[k]
+  else map[k]=i
+  seen.add(k)
+ })
+ return map
 }
-
+function reviewColumns(imp){
+ if(!imp.headers)return
+ const selected=Object.values(imp.map)
+ const pending=imp.headers.map((h,i)=>selected.includes(i)||imp.ignored?.has(i)||imp.identity===i?'':'第 '+(i+1)+' 列 '+h).filter(Boolean)
+ if(pending.length)throw Error('请逐列人工复核，指定字段或明确忽略：'+pending.join('、'))
+ if(new Set(selected).size!==selected.length)throw Error('列映射冲突')
+}
+function baseline(r){
+ return Object.fromEntries(Object.entries(r).filter(([k,v])=>!['excelSource','fileData','id'].includes(k)&&v!==undefined))
+}
+function reviewError(msg){
+ const panel=$('#impIssues')
+ if(panel){panel.textContent=msg;panel.scrollIntoView?.({block:'nearest'})}
+ else toast(msg,'err')
+}
 /* ---------- 导入向导 ---------- */
 let IMPORT=null;
 function pasteGrid(text){
@@ -2867,8 +2880,11 @@ function prepareGrid(grid,line){
  imp.headerRow=hi+1
  imp.signature=JSON.stringify([imp.entKey,imp.headers])
  const saved=DB.settings?.layouts?.[imp.signature]
- imp.reused=!!saved;imp.map=saved?{...saved.map}:autoMapHeaders(imp.headers,imp.entKey)
- imp.identity=saved?.identity??-1;imp.step=2
+ imp.ignored=new Set()
+ imp.reused=!!saved;imp.map=autoMapHeaders(imp.headers,imp.entKey)
+ imp.suggest=saved?.map||{}
+ for(const [k,i] of Object.entries(imp.map))if(saved&&saved.map[k]!==i)delete imp.map[k]
+ imp.identity=-1;imp.lastIdentity=saved?.identity??-1;imp.step=2
 }
 function rememberGrid(){
  if(!IMPORT.signature)return
@@ -2911,9 +2927,16 @@ function importSelection(){
   if(!key||seen.has(key)){errors.push('第 '+line+' 行：唯一编号为空或重复 '+key);continue}
   seen.add(key)
   const values=Object.fromEntries(Object.keys(imp.map).sort().map(k=>[k,parseCell(row[imp.map[k]])]))
+  if(DB.settings?.deletedExcel?.[JSON.stringify([imp.entKey,'id',key])]){errors.push('第 '+line+' 行：本地已删除 '+key);continue}
   if(!known.has(key)){fresh.push({row,line,source:{key,values}});continue}
   const old=known.get(key)
   if(!old){errors.push('第 '+line+' 行：已有多条编号 '+key);continue}
+  const base=old.excelSource.local,now=baseline(old)
+  if(!base){errors.push('第 '+line+' 行 '+key+'：旧版缺少本地基准，需人工核对');continue}
+  const local=[...new Set([...Object.keys(base),...Object.keys(now)])].filter(k=>JSON.stringify(base[k])!==JSON.stringify(now[k]))
+  if(local.length){
+   errors.push('第 '+line+' 行 '+key+' 本地有修改：'+local.map(k=>(ENTITIES[imp.entKey].fields.find(f=>f.k===k)?.l||k)+' 上次 '+JSON.stringify(base[k])+' / 本地 '+JSON.stringify(now[k])+' / 本次来源 '+(values[k]??'未提供')).join('，'))
+  }
   const prev=old.excelSource.values
   const changes=[...new Set([...Object.keys(prev),...Object.keys(values)])].filter(k=>prev[k]!==values[k])
   if(changes.length)errors.push('第 '+line+' 行 · '+key+' · '+changes.map(k=>(ENTITIES[imp.entKey].fields.find(f=>f.k===k)?.l||k)+'：'+(prev[k]??'无')+' → '+(values[k]??'无')).join('，'))
@@ -2966,27 +2989,37 @@ function showImportModal(){
     const inv={};Object.keys(IMPORT.map).forEach(k=>{if(IMPORT.map[k]!=null)inv[IMPORT.map[k]]=k});
     let body='<div class="alert alert-ok"><span>✓</span><div>已从 <b>'+esc(IMPORT.fileName)+'</b> 识别 '+IMPORT.headers.length+' 列、'+IMPORT.rows.length+' 行数据，自动匹配字段如下。请核对后确认导入。'+
       (pairMode?'<br><b>联合导入模式</b>：每行同时建立项目与供应商档案，并自动建立关联；项目名称、供应商名称为必填，其余列按「项目 / 供应商 / 关联」分组映射，同名录入若已存在则只补充空白字段。':'')+'</div></div>';
-    body+='<div class="page-tools">'+(IMPORT.wb?'<select id="sheetChoice">'+IMPORT.wb.SheetNames.map((n,i)=>'<option value="'+i+'" '+(i===IMPORT.sheet?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>':'')+'<span>表头第 '+IMPORT.headerRow+' 行 · '+(IMPORT.reused?'已沿用上次映射':'确认保存后记住映射')+'</span></div>'
-    if(!pairMode)body+='<label class="field">累计表唯一编号（同台账每行唯一且长期不变，例如付款流水号）<select id="impId"><option value="-1">无唯一编号 · 仅追加，疑似重复整批退回</option>'+IMPORT.headers.map((h,i)=>'<option value="'+i+'" '+(i===IMPORT.identity?'selected':'')+'>'+esc(h)+'</option>').join('')+'</select></label><p>按编号比较上次导入的已映射字段。未变跳过，变化暂停复核，不覆盖本地修改。首批请先排除已入账记录。</p>'
+    body+='<div class="page-tools">'+(IMPORT.wb?'<select id="sheetChoice">'+IMPORT.wb.SheetNames.map((n,i)=>'<option value="'+i+'" '+(i===IMPORT.sheet?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>':'')+'<span>表头第 '+IMPORT.headerRow+' 行 · '+(IMPORT.reused?'已比对历史映射，非精确列需重选':'保存后记住映射建议')+'</span></div>'
+    if(!pairMode)body+='<label class="field">累计表唯一编号（同台账每行唯一且长期不变，例如付款流水号）<select id="impId"><option value="-1">无唯一编号 · 仅追加，疑似重复整批退回</option>'+IMPORT.headers.map((h,i)=>'<option value="'+i+'" '+(i===IMPORT.identity?'selected':'')+'>'+esc(h)+(i===IMPORT.lastIdentity?'（上次编号，请重选）':'')+'</option>').join('')+'</select></label><p>按编号比较上次导入的已映射字段。未变跳过，变化暂停复核，不覆盖本地修改。首批请先排除已入账记录。</p>'
     body+='<pre id="impIssues" style="white-space:pre-wrap;color:#b45309;max-height:180px;overflow:auto"></pre>'
     body+='<div class="table-wrap"><table class="map-table"><thead><tr><th style="width:30%">Excel 列名</th><th style="width:25%">示例值</th><th style="width:45%">映射到字段</th></tr></thead><tbody>';
     IMPORT.headers.forEach((h,i)=>{
       const sample=IMPORT.rows.slice(0,20).map(r=>r[i]).find(v=>v!==''&&v!=null);
       const mapped=inv[i]||'';
-      body+='<tr><td><b>'+esc(h||'(第'+(i+1)+'列)')+'</b></td><td class="faint">'+esc(String(sample==null?'':sample).slice(0,28))+'</td>'+
-        '<td><select data-idx="'+i+'"><option value="">— 不导入 —</option>'+fieldOpts.replace('value="'+mapped+'"','value="'+mapped+'" selected')+'</select></td></tr>';
+      const hint=ent.fields.find(f=>IMPORT.suggest?.[f.k]===i)?.l
+      const badge=mapped?'':'<small style="color:#b45309"> · 待人工复核'+(hint?'（上次：'+esc(hint)+'）':'')+'</small>'
+      body+='<tr><td><b>'+esc(h||'(第'+(i+1)+'列)')+'</b>'+badge+'</td><td class="faint">'+esc(String(sample==null?'':sample).slice(0,28))+'</td>'+
+        '<td><select data-idx="'+i+'"><option value="">待复核，请选择</option><option value="@ignore">已核对，忽略本列</option>'+fieldOpts.replace('value="'+mapped+'"','value="'+mapped+'" selected')+'</select></td></tr>';
     });
     body+='</tbody></table></div>';
     body+='<div class="map-preview"><table><thead><tr>'+IMPORT.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
       IMPORT.rows.slice(0,5).map(r=>'<tr>'+IMPORT.headers.map((h,i)=>'<td>'+esc(String(r[i]==null?'':r[i]).slice(0,24))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
     openModal({title:'表格导入 · 第 2 步 / 共 2 步',wide:true,body,
       buttons:[{t:'上一步',c:'btn',onClick:()=>{IMPORT.step=1;showImportModal()}},{t:'核对并导入',c:'btn btn-primary',onClick:commitImport}]});
-    if(!pairMode)$('#impId').onchange=e=>IMPORT.identity=Number(e.target.value)
+    function updateLabels(){
+     for(const s of $$('select[data-idx]')){
+      const i=Number(s.getAttribute('data-idx')),tag=s.closest('tr').querySelector('small')
+      if(tag)tag.textContent=s.value?' · 已指定':IMPORT.identity===i?' · 唯一编号':' · 待人工复核'+(ent.fields.find(f=>IMPORT.suggest?.[f.k]===i)?.l?'（请对照历史字段）':'')
+     }
+    }
+    if(!pairMode)$('#impId').onchange=e=>{IMPORT.identity=Number(e.target.value);updateLabels()}
     if(IMPORT.wb)$('#sheetChoice').onchange=e=>{IMPORT.sheet=Number(e.target.value);IMPORT.line='';IMPORT.step=1;selectSheet();if(IMPORT.step===1)showImportModal()}
     $$('select[data-idx]').forEach(s=>s.onchange=()=>{
       const i=Number(s.getAttribute('data-idx')),newFk=s.value;
       Object.keys(IMPORT.map).forEach(k=>{if(IMPORT.map[k]===i)delete IMPORT.map[k]});
+      IMPORT.ignored.delete(i);if(newFk==='@ignore'){IMPORT.ignored.add(i);updateLabels();return}
       if(newFk){for(const other of $$('select[data-idx]'))if(other!==s&&other.value===newFk)other.value='';IMPORT.map[newFk]=i}
+      updateLabels()
     });
   }
 }
@@ -3002,7 +3035,7 @@ function parseImportFile(){
   reader.onload=()=>{
     try{
       if(typeof XLSX==='undefined'){toast('Excel 解析组件未加载，请改用 CSV 文件','err');return}
-      const wb=XLSX.read(new Uint8Array(reader.result),{type:'array',cellDates:false,cellNF:true});
+      const wb=XLSX.read(new Uint8Array(reader.result),{type:'array',raw:true,cellDates:false,cellNF:true});
       IMPORT.wb=wb;IMPORT.sheet=0;IMPORT.fileName=IMPORT.file.name
       if(wb.SheetNames.length===1)selectSheet()
       else openModal({title:'选择工作表',body:'<select id="impSheet">'+wb.SheetNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('')+'</select>',onConfirm:()=>{IMPORT.sheet=Number($('#impSheet').value);selectSheet()}})
@@ -3017,19 +3050,25 @@ function parseCell(v){
   return String(v==null?'':v).trim();
 }
 function toDate(v){
-  if(!v)return null;
-  if(v instanceof Date)return v.toISOString().slice(0,10);
-  const s=String(v).trim();
-  let m=s.match(/(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/);
-  if(m)return m[1]+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[3]).padStart(2,'0');
-  if(/^\d{5}$/.test(s)){const d=new Date(Date.UTC(1899,11,30)+Number(s)*86400000);return d.toISOString().slice(0,10)}
-  return s.slice(0,10);
+ if(!v)return null
+ const m=/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/.exec(String(v).trim())
+ if(!m)return null
+ const iso=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')
+ return Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().slice(0,10)===iso?iso:null
 }
-function toNum(v){if(v==null||v==='')return null;const n=Number(String(v).replace(/[,，\s￥¥%％]/g,''));return isFinite(n)?n:null}
+function toNum(v,rate=false){
+ if(v==null||v==='')return null
+ const s=String(v).normalize('NFKC').trim()
+ if(!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?%?$/.test(s)||(!rate&&s.includes('%')))throw Error('数字格式不明确：'+s)
+ const n=Number(s.replace(/[,％%]/g,''))
+ if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)throw Error('数值超限')
+ return n
+}
 function matchOption(v,opts){
-  if(!v)return '';const s=String(v).trim();
-  if(opts.indexOf(s)>=0)return s;
-  const hit=opts.find(o=>s.indexOf(o)>=0||o.indexOf(s)>=0);return hit||s;
+ if(!v)return ''
+ const s=String(v).trim()
+ if(!opts.includes(s))throw Error('无法识别选项，请人工核对：'+s)
+ return s
 }
 function findOrCreateRef(ent,val){
   if(!val)return null;
@@ -3055,26 +3094,27 @@ function normalizeCurrency(v){
   if(!v)return '';
   const s=String(v).trim().toUpperCase();
   if(CURRENCIES.indexOf(s)>=0)return s;
-  // 先识别美元/宽扎，避免“美元”中的“元”被误判为人民币
-  if(/欧元|EUR|€/.test(s))return 'EUR';if(/美元|USD|\$/.test(s))return 'USD';
-  if(/宽扎|AOA|KZ|安哥拉/.test(s))return 'AOA';
-  if(/人民币|RMB|CNY/.test(s))return 'CNY';
-  return s;
+  const alias={'欧元':'EUR','美元':'USD','宽扎':'AOA','安哥拉宽扎':'AOA','人民币':'CNY','RMB':'CNY','KZ':'AOA','€':'EUR'}
+  if(!Object.hasOwn(alias,s))throw Error('币种不明确，请核对 '+s)
+  return alias[s]
 }
 function importKeyQA(k,r){
  const fields={payments:'projectId supplierId contractId payee currency amount payDate invoiceNo payType',payables:'projectId supplierId contractId currency amount confirmDate invoiceNo',contracts:'projectId supplierId contractNo name',projects:'parentId code name',suppliers:'code name',progress:'projectId stage taskName month',assets:'cardNo'}[k]
- return JSON.stringify(fields?fields.split(' ').map(f=>String(r[f]??'').trim()):Object.keys(r).filter(f=>f!=='id').sort().map(f=>[f,r[f]]))
+ return JSON.stringify(fields?fields.split(' ').map(f=>String(r[f]??'').trim()):Object.keys(r).filter(f=>f!=='id'&&f!=='excelSource').sort().map(f=>[f,r[f]]))
 }
 function commitImport(){
  const before=DB,original=IMPORT
  try{
+  reviewColumns(IMPORT)
+  if(IMPORT.identity>=0&&IMPORT.ignored?.has(IMPORT.identity))throw Error('唯一编号列不能同时忽略')
+  if(IMPORT.lastIdentity>=0&&IMPORT.identity!==IMPORT.lastIdentity)throw Error('本表上次使用唯一编号，请重新选择第 '+(IMPORT.lastIdentity+1)+' 列，防止重复追加')
   if(!Object.keys(IMPORT.map).length)throw Error('请先映射字段')
   const selected=importSelection()
   if(selected===false)return
   IMPORT={...original,...selected}
   DB=JSON.parse(JSON.stringify(DB))
   importChecked(before)
- }catch(err){DB=before;toast('导入未保存 '+err.message,'err')}
+ }catch(err){DB=before;reviewError('导入未保存 '+(IMPORT.at?'源行 '+IMPORT.at+' · ':'')+err.message)}
  finally{IMPORT=original}
 }
 function importChecked(before){
@@ -3091,12 +3131,13 @@ function importChecked(before){
     assetChanges:{changeType:'原值变更'},documents:{category:'其他资料'},
     cip:{currency:'AOA',taxMode:'不含税',taxRate:DEFAULT_TAX_RATE},transfers:{},suppliers:{}};
   IMPORT.rows.forEach((row,index)=>{
+    IMPORT.at=IMPORT.lines?.[index]??index+1
     const rec=Object.assign({},defaults[IMPORT.entKey]||{});let invalid=false;
     ent.fields.forEach(f=>{
       const idx=IMPORT.map[f.k];
       if(idx==null||idx===undefined||idx==='')return;
       const raw=parseCell(row[idx]);if(raw==='')return;
-if(f.t==='number'){rec[f.k]=toNum(raw);if(rec[f.k]==null)invalid=true}
+if(f.t==='number'){rec[f.k]=toNum(raw,/Rate$|Percent$/.test(f.k)&&!/fxRate|contractRate|FxRate/.test(f.k));if(rec[f.k]==null)invalid=true}
       else if(f.t==='date'){
        const date=rec[f.k]=toDate(raw)
        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)invalid=true
@@ -3105,7 +3146,7 @@ if(f.t==='number'){rec[f.k]=toNum(raw);if(rec[f.k]==null)invalid=true}
         rec[f.k]=['currency','invoiceCurrency','bookCurrency'].indexOf(f.k)>=0?normalizeCurrency(raw):matchOption(raw,f.o||[]);
       }
 else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=true}
-      else if(f.t==='multiref')rec[f.k]=String(raw).split(/[、,，;；\/|]+/).map(x=>findOrCreateRef(f.ref,x)).filter(Boolean);
+      else if(f.t==='multiref'){rec[f.k]=String(raw).split(/[、,，;；\/|]+/).map(x=>findOrCreateRef(f.ref,x));if(rec[f.k].some(x=>!x))invalid=true}
       else rec[f.k]=raw;
     });
     // 币种标准化与折算自动补全
@@ -3204,16 +3245,18 @@ rec.confirmBy=rec.confirmStatus==='已确认'?(rec.confirmBy||'导入确认'):''
       if(budget>0&&baseNet>0&&rec.planPercent==null)rec.planPercent=pc(baseNet,budget);
     }
     const required=ent.fields.filter(f=>f.req);
-    if(required.some(f=>rec[f.k]===''||rec[f.k]==null||(Array.isArray(rec[f.k])&&!rec[f.k].length))){skip++;return}
+    const missing=required.filter(f=>rec[f.k]===''||rec[f.k]==null||(Array.isArray(rec[f.k])&&!rec[f.k].length))
+    if(missing.length)throw Error('缺少必填字段：'+missing.map(f=>f.l).join('、'))
 if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxRate>0))||(rec.bookCurrency==='EUR'&&!(rec.bookFxRate>0)))){skip++;return}if(ek==='progress'&&DB.progress.some(t=>progressGroupKey(t)===progressGroupKey(rec)&&monthOf(t.month)===monthOf(rec.month))){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 同月同工作项已存在');return}    const fingerprint=importKeyQA(ek,rec)
+ if(DB.settings?.deletedExcel?.[JSON.stringify([ek,'row',fingerprint])])throw Error('记录曾被删除，需人工复核，源行 '+(IMPORT.lines?.[index]??index+1))
  if(known.has(fingerprint)||badRow(ek,rec)){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 疑似重复或无效');return}
- known.add(fingerprint);if(IMPORT.sources)rec.excelSource=IMPORT.sources[index];rec.id=uid();DB[ek].unshift(rec);
+ known.add(fingerprint);if(IMPORT.sources)rec.excelSource={...IMPORT.sources[index],local:baseline(rec)};rec.id=uid();DB[ek].unshift(rec);
     if(ek==='projects'&&rec.supplierNames){
       const names=String(rec.supplierNames).split(/[、,，;；\/|]+/).map(x=>x.trim()).filter(Boolean);
       const svc=String(rec.serviceInfo||'').trim();
       names.forEach(nm=>{
         const sid=findOrCreateRef('suppliers',nm);
-        if(!sid)return;
+        if(!sid)throw Error('无法唯一匹配供应商：'+nm);
         const role=matchOption((svc.split(/[、,，;；\/|]+/)[0]||'服务').trim(),LINK_ROLES);
         addProjectSupplier(rec.id,sid,role,svc,'项目台账导入');
       });
@@ -3223,7 +3266,7 @@ if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxR
 
  if(skip||!ok||!confirmBox('来源未变跳过 '+(IMPORT.same||0)+' 条，将写入 '+ok+' 条记录。核对来源与重复项后确认导入？')){
  DB=before;IMPORT.created={}
- return toast('整批未写入，异常或重复 '+skip+' 条 '+problems.slice(0,4).join('；'),'err')
+ return reviewError(skip?'整批未写入，请复核 '+skip+' 条：'+problems.join('；'):'未写入记录')
  }
   if(ok&&['contracts','payments','projectSuppliers'].indexOf(IMPORT.entKey)>=0)matchAllSuppliers(false);
   rememberGrid();saveState(true,'工程导入');closeModal();refreshAll();
@@ -3241,6 +3284,8 @@ function commitPairImport(before){
     const pn=get(row,'p_name'),sn=get(row,'s_name');
     if(!pn||!sn){skip++;return}
     const pc=get(row,'p_code');
+    const matches=DB.projects.filter(x=>pc&&x.code===pc||normName(x.name)===normName(pn))
+    if(matches.length>1||matches.some(x=>normName(x.name)!==normName(pn)||pc&&x.code&&x.code!==pc))throw Error('项目编号与名称需人工核对 '+pn)
     let p=pc?(DB.projects||[]).find(x=>x.code===pc):null;
     if(!p)p=(DB.projects||[]).find(x=>normName(x.name)===normName(pn));
     if(!p){
@@ -3256,6 +3301,8 @@ function commitPairImport(before){
     if(pb!=null&&!p.budget)p.budget=pb;
     if(!p.type)p.type='零星工程';
     if(!p.status)p.status='在建';
+    const sc=get(row,'s_code'),vendors=DB.suppliers.filter(x=>sc&&x.code===sc||normName(x.name)===normName(sn))
+    if(vendors.length>1||vendors.some(x=>normName(x.name)!==normName(sn)||sc&&x.code&&x.code!==sc))throw Error('供应商编号与名称需人工核对 '+sn)
     let s=findSupplierByName(sn);
     if(!s){
       s={id:uid(),name:sn,type:'',code:'',contact:'',phone:'',address:'',bankAccount:'',note:''};

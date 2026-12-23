@@ -102,17 +102,42 @@ if(!demo){
  const count=DB.payables.length
  grid.push(['002','HT-A','125','A2'])
  prepareGrid(grid)
- assert(IMPORT.reused);assert.equal(IMPORT.identity,0)
+ assert(IMPORT.reused);assert.equal(IMPORT.identity,-1);IMPORT.identity=0
  commitImport()
  assert.equal(DB.payables.length,count+1)
  commitImport()
  assert.equal(DB.payables.length,count+1)
  grid[2][2]='88'
  grid.push(['003','HT-A','126','A3'])
- prepareGrid(grid);commitImport()
+ prepareGrid(grid);IMPORT.identity=0;commitImport()
  assert.equal(DB.payables.length,count+1)
  assert($('#impIssues').textContent.includes('121.55 → 88'))
  assert.equal(pasteGrid('编号'+String.fromCharCode(9)+'金额'+String.fromCharCode(10)+'001'+String.fromCharCode(9)+'100')[1][0],'001')
+ assert.equal(autoMapHeaders(['未付金额','已付金额'],'payments').amount,undefined)
+ assert.equal(autoMapHeaders(['应付金额','应付金额'],'payables').amount,undefined)
+ assert.equal(autoMapHeaders(['供应商编号','供应商名称'],'suppliers').name,1)
+ assert.equal(autoMapHeaders(['供应商编号','供应商名称'],'suppliers').code,0)
+ for(const x of ['1,23','100%','1 2','1.000,00'])assert.throws(()=>toNum(x))
+ assert.equal(toNum('1,234.56'),1234.56)
+ assert.equal(toDate('2026-12-310'),null)
+ assert.equal(toDate('2026-02-29'),null)
+ assert.equal(toDate('2024-02-29'),'2024-02-29')
+ grid[2][2]='121.55'
+ DB.payables[0].amount=666
+ commitImport()
+ assert($('#impIssues').textContent.includes('本地有修改'))
+ assert.equal(DB.payables.length,count+1)
+ deleteEntity('payables',DB.payables[0].id)
+ commitImport()
+ assert($('#impIssues').textContent.includes('本地已删除'))
+ assert.equal(DB.payables.length,count)
+ IMPORT={entKey:'payments'}
+ prepareGrid([['合同编号','未付金额','已付金额','付款状态','付款币种','汇率'],['HT-A','900','100','部分付款','USD',920]])
+ commitImport()
+ assert.equal(DB.payments.length,0)
+ assert($('#impIssues').textContent.includes('人工复核'))
+ IMPORT.ignored.add(1);IMPORT.map.amount=2;commitImport()
+ assert.equal(DB.payments[0].amount,100)
  console.log('PASS Excel layout, contract lookup, append, unchanged, changed and paste')
  DB.assets=[{id:'01',cardNo:'01',originalValue:100,accumulatedDepreciation:20}]
  DB.assetChanges=[{id:'c',changeType:'卡片拆分',cardNo:'01',newCardNo:'02',afterValue:150}]

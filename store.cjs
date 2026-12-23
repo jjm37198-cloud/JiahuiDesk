@@ -84,7 +84,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='1.9.0-beta.1'){
+ constructor(root,version='1.9.1-beta.1'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -178,6 +178,15 @@ class Store{
   check(this.db)
   const list=this.snaps.list()
   for(const {name} of list)for(const id of this.snaps.manifest(name))this.snaps.chunk(id)
+  for(const {name} of this.list().filter(x=>x.name.endsWith('.sqlite'))){
+   let copy
+   try{
+    copy=new DatabaseSync(path.join(this.dir,name),{readOnly:true})
+    check(copy)
+    if(!copy.prepare("select 1 from sqlite_master where type='table' and name='desk'").get())throw Error('无效备份')
+   }catch(err){throw Error('完整备份损坏或不可用 '+name+' · '+err.message)}
+   finally{copy?.close()}
+  }
   return list.length
  }
  stats(){
