@@ -16,6 +16,7 @@ for(let demo of [true,false]){
  A.get('engineering').child.contentWindow=E
  runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
  console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)
+ A.jump('audit');assert(A.get('fh').innerHTML.includes('导出筛选日志'))
  for(let k of 'dashboard projects documents progress payments payables cip transfer assets assetChanges suppliers projectSuppliers contracts data risk home'.split(' ')){A.jump(k);run()}
  if(demo){A.assign(0);A.get('editor').onsubmit({preventDefault(){}});A.jump('risk');assert(A.get('fh').innerHTML.includes('查看待办'))}
 if(!demo){
@@ -37,6 +38,33 @@ if(!demo){
  payment.bookAmount++;assert(viewDashboard().includes('账面确认金额大于实付金额'))
  payment.contractId='A'
  assert.equal(payableCompareRows()[0].status,'金额相符')
+ // The two bills total 100, but no allocation exists for either bill.
+ DB.payables=[{...bill,id:'a1',amount:60},{...bill,id:'a2',amount:40}]
+ const group=payableCompareRows()
+ assert.equal(group.length,1)
+ assert.equal(group[0].status,'金额相符')
+ assert(group[0].tip.includes('未逐笔核销'))
+ const [first,second]=DB.payables
+ assert.throws(()=>allocate(first,payment,'60.01',''))
+ allocateDialog(0)
+ $('#matchPay').value='0';$('#matchSum').value='60';$('#matchNote').value='核销1'
+ modalOnConfirm()
+ assert.equal(payableCompareRows()[0].status,'部分核销')
+ assert(viewPayables().includes('分配付款'))
+ assert(inUse('payments','x'))
+ allocate(second,payment,'40','核销2')
+ assert.equal(payableCompareRows()[0].status,'已逐笔核销')
+ assert.throws(()=>allocate(second,payment,'1',''))
+ reverseMatch(0);$('#reverseReason').value='测试撤销';modalOnConfirm()
+ assert.equal(availableFor(second).length,1)
+ const next={...payment,id:'y',amount:15,status:'部分付款'}
+ DB.payments.push(next)
+ allocate(second,next,'15','')
+ allocate(second,payment,'25','')
+ assert.equal(allocationTotals().bills.get('a2'),4000)
+ assert.equal(allocationTotals().payments.get('x'),8500)
+ DB.allocations=[];DB.payments=[payment]
+ DB.payables=[bill]
  payment.status='未付款';assert.equal(payableCompareRows()[0].paid,0);assert.equal(paidBase(payment),0)
  payment.status='部分付款';payment.amount=40;assert.equal(payableCompareRows()[0].diff,60)
  payment.contractId=bill.contractId='';assert(payableCompareRows().every(r=>r.status==='待匹配'))

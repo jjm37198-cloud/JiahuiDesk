@@ -24,7 +24,7 @@ try{
  store.draftOnly(key,{...v.data[0],title:'草稿'})
  assert.equal(changes()-first,1)
  const updated=JSON.parse(store.get(key));updated.data[0].title='改后'
- const n=changes();store.set(key,JSON.stringify(updated));assert.equal(changes()-n,1)
+ const n=changes();store.set(key,JSON.stringify(updated));assert.equal(changes()-n,2);assert.equal(store.history(key)[0].kind,'工作事项')
  const now=Date.now();store.tick(now)
  const one=store.stats().auto
  const kept=store.snaps.list().find(a=>a.type==='hour').name

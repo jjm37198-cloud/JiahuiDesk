@@ -58,22 +58,43 @@ function parse(rows,k){
  if(!records.length)throw Error('未找到 2202、2241、1123 的有效记录，请检查是否为空模板')
  return {records,end,skipped}
 }
-function reconcile(b,l){
+function reconcile(b,l,exceptions=[]){
  const groups=new Map()
  for(const [i,list] of [b,l].entries())for(const t of list)for(const suffix of ['','Base']){
  const id=[t.code,t.vendor,t.currency,suffix?'本币 AOA':'原币'],key=JSON.stringify(id)
- if(!groups.has(key))groups.set(key,{id,v:Array(8).fill(0n),seen:[false,false],hasOpening:false})
+ if(!groups.has(key))groups.set(key,{id,v:Array(8).fill(0n),seen:[false,false],hasOpening:false,running:0n,started:false,date:'',faults:0})
  const a=groups.get(key),v=a.v;a.seen[i]=true
  if(!i){v[0]+=money(t['open'+suffix]);v[3]+=money(t['close'+suffix])}
- if(i&&t.age){v[4]+=money(t['close'+suffix]);a.hasOpening=true}
+ if(i){
+  const actual=money(t['close'+suffix]),debit=money(t['dr'+suffix]),credit=money(t['cr'+suffix])
+  const previous=a.running
+  let reason='',expected=previous+debit-credit
+  if(t.age){
+   if(a.started||a.hasOpening)reason=a.started?'交易后出现期初':'重复期初'
+   expected=v[0]
+   if(actual!==expected&&!reason)reason='期初不符'
+   v[4]+=actual;a.hasOpening=true
+  }else{
+   if(!a.started&&!a.hasOpening&&v[0]!==0n){expected+=v[0];reason='缺明细期初'}
+   if(a.date&&t.date<a.date)reason='日期逆序'
+   a.date=t.date;a.started=true
+  }
+  if(actual!==expected||reason){
+   a.faults++
+   exceptions.push([t.line,t.date,t.voucher,...id,reason||'滚动余额不符',fmt(previous),fmt(debit),fmt(credit),fmt(expected),fmt(actual),fmt(actual-expected)])
+  }
+  a.running=actual
+ }
  v[1+i*4]+=money(t['dr'+suffix]);v[2+i*4]+=money(t['cr'+suffix])
  }
- return Array.from(groups.values(),({id,v,seen,hasOpening})=>{
+ return Array.from(groups.values(),({id,v,seen,hasOpening,faults,running})=>{
  const [o,d,c,e,x,y,z]=v,issues=[]
  if(!seen.every(Boolean))issues.push('缺一张表')
  if(o+d-c!==e)issues.push('余额不平')
  if(o!==x||o&&!hasOpening)issues.push('期初待核')
  if(d!==y||c!==z)issues.push('发生额不符')
+ if(faults)issues.push('逐行异常 '+faults+' 处')
+ if(seen.every(Boolean)&&running!==e)issues.push('明细期末不符')
  return [...id,issues.join('、')||'一致',...[o,d,c,e,x,y,z,d-y,c-z].map(fmt)]
  })
 }

@@ -1,10 +1,10 @@
 ;(()=>{
 const home=$('fh'),box=$('engineering'),side=$('side')
-const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人工作':{0:'工作事项总览',1:'日常工作',2:'SAP 与项目协作',3:'团队管理'},'工程管理':{dashboard:'工程总览',projects:'项目档案',documents:'工程资料',progress:'进度监控',payments:'付款管理'},'财务核算':{payables:'供应商应付比对',cip:'在建工程构成',transfer:'转固管理',assets:'固定资产',assetChanges:'资产变更记录'},'基础资料':{suppliers:'供应商',projectSuppliers:'项目供应商匹配',contracts:'合同台账'},'导入与核对':{ao:'安哥拉双表核对',7:'工作与财务导入',data:'工程数据与导入'},'工作助手':{9:'月度检查',10:'固定资料库',6:'周期工作',8:'工作月报',4:'工作复盘',5:'数据备份'}}
+const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人工作':{0:'工作事项总览',1:'日常工作',2:'SAP 与项目协作',3:'团队管理'},'工程管理':{dashboard:'工程总览',projects:'项目档案',documents:'工程资料',progress:'进度监控',payments:'付款管理'},'财务核算':{payables:'供应商应付比对',cip:'在建工程构成',transfer:'转固管理',assets:'固定资产',assetChanges:'资产变更记录'},'基础资料':{suppliers:'供应商',projectSuppliers:'项目供应商匹配',contracts:'合同台账'},'导入与核对':{ao:'安哥拉双表核对',7:'工作与财务导入',data:'工程数据与导入'},'工作助手':{9:'月度检查',10:'固定资料库',6:'周期工作',8:'工作月报',4:'工作复盘',5:'数据备份',audit:'操作日志'}}
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 1.7.1 β1</small>'
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 1.8.0 β1</small>'
 function mark(k){
  active=String(k)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+active))
@@ -14,7 +14,7 @@ function mark(k){
 function show(k){
  const work=/^\d+$/.test(k)||k==='ao'
  $('app').hidden=!work
- home.hidden=!['home','risk'].includes(k)
+ home.hidden=!['home','risk','audit'].includes(k)
  box.hidden=work||!home.hidden
  mark(k)
 }
@@ -25,6 +25,7 @@ function jump(k,pid){
  pending=null
  if(/^\d+$/.test(k))go(+k)
  else if(k==='ao'){go(7);aoReset(true);render()}
+ else if(k==='audit'){show(k);query='';pages=[0];logPage()}
  else if(k==='home'||k==='risk'){
   show(k)
   if(info)summary(k);else home.textContent='正在读取工程数据…'
@@ -54,12 +55,46 @@ addEventListener('message',event=>{
    try{desk('op16')}catch(err){alert('操作前备份失败，已回退。'+err.message);fusionLoad();jump('home');return}
   }
   engineering=m.db
-  if(!save())return
+  if(!save(m.source)) {jump("home");return}
  }else if(m.action!=='ready')return
  info=m.info
- if(!home.hidden)summary(active)
+ if(!home.hidden&&active!=='audit')summary(active)
  if(m.action==='ready'&&pending)frame.contentWindow.postMessage(pending,'*')
 })
+let query='',pages=[0],auditRows=[]
+const fieldsCN={amount:'原币金额',amountAOA:'宽扎金额',cents:'核销金额（分）',supplierId:'供应商编号',contractId:'合同编号',projectId:'项目编号',currency:'币种',id:'记录编号',invoiceNo:'单号',payee:'收款人',payDate:'付款日期',billRef:'应付单',paymentRef:'付款单',status:'状态',note:'备注',title:'标题',name:'名称',owner:'负责人',reason:'原因',voided:'撤销时间',created:'创建时间',count:'数量',records:'批次校验值'}
+function auditDetail(row){
+ const a=JSON.parse(row.prior)||{},b=JSON.parse(row.current)||{}
+ const fmt=x=>x==null?'—':esc(typeof x==='object'?JSON.stringify(x):String(x))
+ return '<p>事务 '+esc(row.tx)+' · '+esc(row.rid)+'</p><table style="table-layout:fixed;width:100%;overflow-wrap:anywhere;white-space:normal"><tr><th>字段</th><th>变更前</th><th>变更后</th></tr>'+[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).map(k=>'<tr><td>'+esc(Object.hasOwn(fieldsCN,k)?fieldsCN[k]:k)+'</td><td style="white-space:pre-wrap">'+fmt(a[k])+'</td><td style="white-space:pre-wrap">'+fmt(b[k])+'</td></tr>').join('')+'</table>'
+}
+function logPage(action){
+ if(action==='search'){query=$('auditQuery').value.trim();pages=[0]}
+ if(action==='next'&&auditRows.length>50)pages.push(auditRows[49].seq)
+ if(action==='prev'&&pages.length>1)pages.pop()
+ auditRows=desk('history',key(),{q:query,before:pages.at(-1)})||[]
+ home.innerHTML=`<h1>操作日志</h1><p class="muted">按本机账户记录保存成功的业务变更。点击记录查看前后值，同一事务代表一次保存。日志从本版开始，恢复备份保留本机历史。草稿、查询和附件正文不入日志，导入明细按批次记录。日志另行导出。</p>
+ <article><div class="line"><input style="flex:1" id="auditQuery" maxlength="150" placeholder="搜索单号、金额、模块、记录编号或事务" value="${esc(query)}"><button onclick="logPage('search')">查询</button><button onclick="exportAudit()">导出筛选日志</button></div>
+ ${auditRows.slice(0,50).map((r,i)=>{
+ const v=JSON.parse(r.current||r.prior)||{}
+ return '<details style="padding:14px 0;border-bottom:1px solid #eee"><summary style="cursor:pointer">#'+r.seq+'　'+esc(new Date(r.stamp).toLocaleString())+'　'+esc(r.actor)+'　<b>'+esc(r.kind)+' · '+esc(r.action)+'</b>　'+esc(v.invoiceNo||v.name||v.title||v.billRef||v.payee||r.rid)+'　'+esc(r.source)+'</summary>'+auditDetail(r)+'</details>'
+ }).join('')||'<p>没有匹配的操作</p>'}
+ <div class="line"><button onclick="logPage('prev')" ${pages.length===1?'disabled':''}>上一页</button>第 ${pages.length} 页<button onclick="logPage('next')" ${auditRows.length<=50?'disabled':''}>下一页</button></div></article>`
+ $('auditQuery').onkeydown=e=>{if(e.key==='Enter')logPage('search')}
+}
+function exportAudit(){
+ const result=[]
+ let before=0
+ for(;;){
+  const list=desk('history',key(),{q:query,before})
+  for(const r of list.slice(0,50))result.push({...r,prior:JSON.parse(r.prior),current:JSON.parse(r.current)})
+  if(list.length<=50)break
+  before=list[49].seq
+ }
+ saveFile14('操作日志-'+day()+'.json',JSON.stringify(result,null,2),'application/json')
+}
+Object.assign(window,{logPage,exportAudit})
+
 function task(i){jump(0);edit(i)}
 function source(i){const v=issues[i];jump(v.view,v.pid)}
 function assign(i){
@@ -90,6 +125,7 @@ window.fusionCheck=async()=>{
  if(!desk('testing'))return;const until=Date.now()+14000
  const wait=async fn=>{while(!fn()){if(Date.now()>until)throw Error('融合检查超时');await new Promise(r=>setTimeout(r,80))}}
  await wait(()=>info)
+ jump('audit');if(!$('auditQuery'))throw Error('操作日志加载失败')
  jump('progress')
  await wait(()=>!pending)
  frame.contentWindow.postMessage({action:'probe'},'*')

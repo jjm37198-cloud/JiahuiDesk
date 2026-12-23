@@ -689,6 +689,7 @@ const ENTITIES = {
       {k:'contractId',l:'关联合同',t:'ref',ref:'contracts',list:true},
       {k:'currency',l:'应付确认币种(原币)',t:'select',o:CURRENCIES,req:true,list:true,tag:'currency',def:'CNY',
         hint:'应付按原币确认，与同项目同合同同币种付款比对；不折算宽扎'},
+      {k:'invoiceNo',l:'发票号 / 应付单号',t:'text',list:true},
       {k:'amount',l:'应付确认金额(原币)',t:'number',req:true,num:true,list:true,hint:'已确认应付总额，可多次确认后分别录入'},
       {k:'confirmDate',l:'确认日期',t:'date',list:true},
       {k:'dueDate',l:'约定付款日期',t:'date'},
@@ -904,7 +905,77 @@ function paidBase(p){
  if(p.amountAOA!=null&&p.amountAOA!=='')return Number(p.amountAOA)
  return p.currency==='AOA'?Number(p.amount):p.fxRate>0?Number(p.amount)*p.fxRate:NaN
 }
+'use strict'
+function cents(value){
+ if(!['string','number'].includes(typeof value)||!/^\d+(?:\.\d{1,2})?$/.test(String(value)))throw Error('金额须为正数，最多两位小数')
+ const [whole,part='']=String(value).split('.')
+ const n=Number(whole+part.padEnd(2,'0'))
+ if(!Number.isSafeInteger(n)||n<=0)throw Error('金额超出范围')
+ return n
+}
+function allocationTotals(){
+ const bills=new Map(),payments=new Map()
+ for(const x of DB.allocations||[])if(!x.voided){
+  bills.set(x.billId,(bills.get(x.billId)||0)+x.cents)
+  payments.set(x.paymentId,(payments.get(x.paymentId)||0)+x.cents)
+ }
+ return {bills,payments}
+}
+function inUse(k,id){
+ const field={projects:'projectId',suppliers:'supplierId',contracts:'contractId',payments:'paymentId',payables:'billId'}[k]
+ return field&&id&&(DB.allocations||[]).some(x=>!x.voided&&x[field]===id)
+}
+function referenceFor(x){return [x.invoiceNo,x.confirmDate||x.payDate,x.note,x.id].filter(Boolean).join(' · ')}
+function availableFor(b){
+ const group=payableCompareRows().find(x=>x.valid&&!x.invalid&&x.payableIds.includes(b.id))
+ if(!group||!b.id)return []
+ const {payments}=allocationTotals()
+ return DB.payments.filter(p=>p.id&&group.paymentIds.includes(p.id)&&cents(p.amount)>(payments.get(p.id)||0))
+}
+function allocate(b,p,text,note){
+ if(!DB.payables.includes(b)||!availableFor(b).includes(p))throw Error('付款已用完或与应付不匹配')
+ const n=cents(text),{bills,payments}=allocationTotals()
+ if(n>cents(b.amount)-(bills.get(b.id)||0)||n>cents(p.amount)-(payments.get(p.id)||0))throw Error('超过本单待核销金额或付款可用余额')
+ const {supplierId,projectId,contractId,currency}=b
+ const entry={id:uid(),billId:b.id,paymentId:p.id,supplierId,projectId,contractId,currency,cents:n,created:new Date().toISOString(),note,billRef:referenceFor(b),paymentRef:referenceFor(p)}
+ ;(DB.allocations??=[]).unshift(entry)
+}
+function allocateDialog(i){
+ const b=DB.payables[i],list=availableFor(b),{bills,payments}=allocationTotals()
+ if(!list.length)return toast('没有同合同、同币种的可用实付款，请核对付款状态与关联','err')
+ const left=cents(b.amount)-(bills.get(b.id)||0)
+ openModal({title:'逐笔核销 · '+b.currency,body:'<p>'+esc(referenceFor(b))+'</p><p>应付待核销 '+(left/100).toFixed(2)+'</p><label>选择付款 · 可用余额</label><select id="matchPay" style="width:100%">'+list.map((p,j)=>'<option value="'+j+'">'+esc(referenceFor(p))+' ｜ '+((cents(p.amount)-(payments.get(p.id)||0))/100).toFixed(2)+'</option>').join('')+'</select><p>本次分配金额（原币）</p><input id="matchSum" inputmode="decimal" placeholder="0.00"><p>核销依据</p><input id="matchNote" maxlength="200" placeholder="凭证号或备注">',onConfirm(){
+  try{allocate(b,list[Number($('#matchPay').value)],$('#matchSum').value.trim(),$('#matchNote').value.trim())}catch(e){return toast(e.message,'err')}
+  closeModal();saveState();refreshAll()
+ }})
+}
+function reverseMatch(i){
+ const a=DB.allocations[i]
+ openModal({title:'撤销核销 · '+a.currency+' '+(a.cents/100).toFixed(2),body:'<p>应付 '+esc(a.billRef)+'<br>付款 '+esc(a.paymentRef)+'</p><input id="reverseReason" maxlength="200" placeholder="必填，说明撤销原因">',onConfirm(){
+  const reason=$('#reverseReason').value.trim()
+  if(!reason||a.voided)return toast('请输入撤销原因并检查记录状态','err')
+  a.voided=new Date().toISOString();a.reason=reason;closeModal();saveState();refreshAll()
+ }})
+}
+function allocationPanel(rows){
+ const {bills,payments}=allocationTotals(),eligible=new Set(),billIds=new Set(),payIds=new Set()
+ for(const r of rows){
+  for(const id of r.payableIds){billIds.add(id);if(r.valid&&!r.invalid)eligible.add(id)}
+  for(const id of r.paymentIds)payIds.add(id)
+ }
+ const line=(b,i,pay)=>{
+  const used=((pay?payments:bills).get(b.id)||0),left=Math.round(b.amount*100)-used
+  const action=pay?'':!eligible.has(b.id)||!b.id?'待复核':left===0?'已核销':'<button class="btn btn-sm btn-primary" onclick="allocateDialog('+i+')">分配付款</button>'
+  return '<tr><td>'+ (pay?'付款':'应付')+'</td><td>'+esc(suppName(b.supplierId))+' · '+esc(projName(b.projectId))+' · '+esc(refLabel('contracts',b.contractId))+'</td><td>'+esc(referenceFor(b))+'</td><td>'+esc(b.currency)+'</td><td>'+fmtNum(b.amount)+'</td><td>'+(used/100).toFixed(2)+'</td><td>'+(left/100).toFixed(2)+'</td><td>'+action+'</td></tr>'
+ }
+ const detail=DB.payables.map((b,i)=>billIds.has(b.id)?line(b,i,false):'').join('')+DB.payments.map((p,i)=>payIds.has(p.id)&&paidRecord(p)?line(p,i,true):'').join('')
+ const history=(DB.allocations||[]).map((a,i)=>!billIds.has(a.billId)&&!payIds.has(a.paymentId)?'':'<tr><td>'+esc(new Date(a.created).toLocaleString())+'</td><td>'+esc(a.billRef)+'</td><td>'+esc(a.paymentRef)+'</td><td>'+esc(a.currency)+' '+(a.cents/100).toFixed(2)+'</td><td>'+esc(a.note||'')+'</td><td>'+(a.voided?'已撤销 · '+esc(new Date(a.voided).toLocaleString())+' · '+esc(a.reason):'<button class="btn btn-sm" onclick="reverseMatch('+i+')">撤销核销</button>')+'</td></tr>').join('')
+ const table=(title,headers,body)=>'<div class="panel"><div class="panel-head"><h3>'+title+'</h3></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+headers.split('|').map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div></div></div>'
+ return table('逐笔核销 · 从应付单分配实付款','类别|供应商 / 项目 / 合同|单号 / 日期 / 备注 / ID|币种|原币金额|已核销|待核销 / 可用|处理',detail)+(history?table('核销记录','核销时间|应付单|付款单|金额|依据|操作',history):'')
+}
+
 function payableCompareRows(){
+ const used=allocationTotals().bills
  const map=Object.create(null),contracts=new Map(DB.contracts.map(c=>[c.id,c]))
  const projects=new Set(DB.projects.map(x=>x.id)),suppliers=new Set(DB.suppliers.map(x=>x.id))
  function add(p,isPay,index){
@@ -918,6 +989,7 @@ function payableCompareRows(){
   const field=isPay?'paid':'payable'
   if(Number.isSafeInteger(cents)&&(!isPay||paidRecord(p)))r[field]+=cents
   if(!Number.isSafeInteger(r[field]))r.invalid=true
+  if(!isPay)r.matched=(r.matched||0)+(used.get(p.id)||0)
   r[isPay?'paymentIds':'payableIds'].push(p.id);r[isPay?'payCount':'payableCount']++
   if(isPay&&p.payDate&&(!r.firstPayDate||p.payDate<r.firstPayDate))r.firstPayDate=p.payDate
  }
@@ -940,6 +1012,10 @@ function payableCompareRows(){
     }else if(diff>0.005){
       level='warn';status=paid>0?'部分付款':'应付未付';tip='尚余 '+fmtNum(diff)+' '+curSymbol(r.currency)+' 未付';
     }else if(payable>0&&Math.abs(diff)<=0.005){level='ok';status='金额相符';tip='仅合同合计相符，未逐笔核销'}
+    if(r.valid&&!r.invalid&&r.matched){
+      if(r.matched===Math.round(payable*100)&&level==='ok'){status='已逐笔核销';tip='全部应付和付款已分配'}
+      else{if(level==='ok'){status='部分核销';level='warn'}tip='已核销 '+(r.matched/100).toFixed(2)+'，待核销 '+(payable-r.matched/100).toFixed(2)+'，可用付款 '+(paid-r.matched/100).toFixed(2)}
+    }
     r.diff=diff;r.aging=aging;r.level=level;r.status=status;r.tip=tip;
     return r;
   }).sort((a,b)=>(rank[a.level]-rank[b.level])||(suppName(a.supplierId)||a.projectId).localeCompare(suppName(b.supplierId)||b.projectId));
@@ -1043,7 +1119,7 @@ function depreciationInfo(a){
 }
 
 /* ---------- 本地存储：IndexedDB 主 + localStorage 兜底 ---------- */
-function saveState(protect=false){DB.updatedAt=new Date().toISOString();parent.postMessage({action:'commit',protect,db:DB,info:window.api.info()},'*')}function updateStorageInfo(){}
+function saveState(protect=false,source){DB.updatedAt=new Date().toISOString();parent.postMessage({action:'commit',source,protect,db:DB,info:window.api.info()},'*')}function updateStorageInfo(){}
 
 /* ---------- 全局状态 ---------- */
 let DB = null;
@@ -1689,6 +1765,7 @@ function openEntityForm(entKey,id,afterSave,extraDefaults){
       }
 
       if(entKey==='payments'&&!data.supplierId){const s=findSupplierByName(data.payee);if(s)data.supplierId=s.id}
+      if(inUse(entKey,id)&&['amount','status','currency','supplierId','projectId','contractId','invoiceNo','payDate','confirmDate','contractNo','payee'].some(k=>k in data&&String(data[k]??'')!==String(rec[k]??'')))return toast('请先撤销关联核销，再修改关键字段','err')
       if(id){Object.assign(rec,data)}else{data.id=uid();DB[entKey].unshift(data)}
       if(entKey==='contracts')syncProjectSuppliers();
       DB.updatedAt=new Date().toISOString();saveState();closeModal();
@@ -1706,6 +1783,7 @@ function openEntityForm(entKey,id,afterSave,extraDefaults){
   }
 }
 function deleteEntity(entKey,id){
+  if(inUse(entKey,id))return toast('请先撤销关联核销，再删除此记录','err')
   if(!confirmBox('确定删除这条'+ENTITIES[entKey].title+'记录？此操作不可撤销。'))return;
   DB[entKey]=DB[entKey].filter(x=>x.id!==id);
   if(entKey==='suppliers'||entKey==='projects'){
@@ -2602,7 +2680,7 @@ function viewPayables(){
   h+='<div class="stats-grid">'+
     '<div class="stat" style="--accent:#dc2626"><div class="stat-label">风险及待匹配</div><div class="stat-value">'+danger.length+'<span class="stat-unit">组</span></div><div class="stat-foot">付款大于应付，或预付距最早付款 ≥'+PREPAY_AGING_DAYS+' 天</div></div>'+
     '<div class="stat" style="--accent:#d97706"><div class="stat-label">待关注</div><div class="stat-value">'+warn.length+'<span class="stat-unit">组</span></div><div class="stat-foot">部分付款 / 预付待核销 / 应付未付</div></div>'+
-    '<div class="stat" style="--accent:#7c3aed"><div class="stat-label">应付确认（原币分币种）</div><div class="stat-value" style="font-size:14px;line-height:1.7">'+esc(curDetail)+'</div><div class="stat-foot">按供应商 + 项目 + 币种归集</div></div>'+
+    '<div class="stat" style="--accent:#7c3aed"><div class="stat-label">应付确认（原币分币种）</div><div class="stat-value" style="font-size:14px;line-height:1.7">'+esc(curDetail)+'</div><div class="stat-foot">按供应商 + 项目 + 合同 + 币种归集</div></div>'+
     '<div class="stat" style="--accent:#16a34a"><div class="stat-label">比对组数</div><div class="stat-value">'+rows.length+'<span class="stat-unit">组</span></div><div class="stat-foot">有应付或付款即参与比对</div></div></div>';
   if(danger.length){
     h+='<div class="alert alert-warn"><span>⚠</span><div><b>发现 '+danger.length+' 组风险：</b>'+
@@ -2624,6 +2702,7 @@ function viewPayables(){
       '<td>'+riskTag(r.level,r.status)+(r.tip?'<div class="tiny faint">'+esc(r.tip)+'</div>':'')+'</td><td class="actions">'+op+'</td></tr>';
   });
   h+='</tbody></table></div>'+(rows.length?'':'<div class="empty">暂无应付确认或付款数据</div>')+'</div></div>';
+  h+=allocationPanel(rows)
   let payRows=byProject(DB.payables,'projectId');
   if(FILTER.currency)payRows=payRows.filter(r=>r.currency===FILTER.currency);
   payRows=bySearch(payRows,['note']);
@@ -2699,7 +2778,7 @@ const FIELD_ALIASES={
     invoiceDate:['开票日期','发票日期'],invoiceNo:['发票号','发票号码','发票编号'],note:['备注','说明']},
   payables:{supplierId:['供应商','供应商名称','收款方','承包单位','乙方'],projectId:['所属项目','项目','项目名称'],
     contractId:['关联合同','合同','合同名称','合同编号'],currency:['应付币种','应付确认币种','币种','货币'],
-    amount:['应付金额','应付确认金额','应付原币金额','应付款','金额'],confirmDate:['确认日期','应付确认日期','日期'],
+    invoiceNo:['发票号','应付单号','发票号 / 应付单号'],amount:['应付金额','应付确认金额','应付原币金额','应付款','金额'],confirmDate:['确认日期','应付确认日期','日期'],
     dueDate:['约定付款日期','付款期限','到期日'],note:['备注','说明']},
   cip:{projectId:['所属项目','项目','项目名称'],category:['构成类别','类别','费用类别','类型','科目'],description:['摘要说明','摘要','说明','内容'],
     currency:['确认币种','币种','货币','currency'],
@@ -2875,7 +2954,7 @@ function normalizeCurrency(v){
   return s;
 }
 function importKeyQA(k,r){
- const fields={payments:'projectId supplierId contractId payee currency amount payDate invoiceNo payType',payables:'projectId supplierId contractId currency amount confirmDate',contracts:'projectId supplierId contractNo name',projects:'parentId code name',suppliers:'code name',progress:'projectId stage taskName month',assets:'cardNo'}[k]
+ const fields={payments:'projectId supplierId contractId payee currency amount payDate invoiceNo payType',payables:'projectId supplierId contractId currency amount confirmDate invoiceNo',contracts:'projectId supplierId contractNo name',projects:'parentId code name',suppliers:'code name',progress:'projectId stage taskName month',assets:'cardNo'}[k]
  return JSON.stringify(fields?fields.split(' ').map(f=>String(r[f]??'').trim()):Object.keys(r).filter(f=>f!=='id').sort().map(f=>[f,r[f]]))
 }
 function commitImport(){
@@ -3016,7 +3095,7 @@ if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxR
  return toast('整批未写入，异常或重复 '+skip+' 条 '+problems.slice(0,4).join('；'),'err')
  }
   if(ok&&['contracts','payments','projectSuppliers'].indexOf(IMPORT.entKey)>=0)matchAllSuppliers(false);
-  saveState(true);closeModal();refreshAll();
+  saveState(true,'工程导入');closeModal();refreshAll();
   toast('导入完成：成功 '+ok+' 条'+(skip?'，跳过 '+skip+' 条（必填项缺失）':''));
 }
 /* 联合导入：一行同时建项目档案、供应商档案与项目供应商关联 */
@@ -3072,7 +3151,7 @@ function commitPairImport(before){
     ok++;
   });
   if(skip||!ok||!confirmBox('确认写入 '+ok+' 组关联？')){DB=before;IMPORT.created={};return toast('整批未写入，请检查项目名、供应商名及选择','err')}
-  saveState(true);closeModal();refreshAll();
+  saveState(true,'工程导入');closeModal();refreshAll();
   toast('联合导入完成：'+ok+' 组项目与供应商'+(skip?'，跳过 '+skip+' 行（缺项目名或供应商名）':''));
 }
 
@@ -3176,7 +3255,7 @@ function restoreBackup(input){
       if(!d||d.data||Object.entries(blankDB()).some(([k,v])=>Array.isArray(v)&&(!Array.isArray(d[k])||d[k].some(x=>!x||typeof x!=='object'||Array.isArray(x))||new Set(d[k].map(x=>x.id).filter(Boolean)).size!==d[k].filter(x=>x.id).length)))throw Error('工程备份表缺失、格式异常或编号重复')
       if(!confirmBox('将从备份恢复 '+d.projects.length+' 个项目及工程台账，覆盖当前工程数据。确定继续？'))return;
       const previous=DB; DB=Object.assign(blankDB(),d);
-      try{window.api.info();refreshAll();saveState(true)}catch(err){DB=previous;refreshAll();throw err}
+      try{window.api.info();refreshAll();saveState(true,"工程恢复")}catch(err){DB=previous;refreshAll();throw err}
     }catch(e){toast('恢复失败：'+e.message,'err')}
     input.value='';
   };
@@ -3185,11 +3264,11 @@ function restoreBackup(input){
 function clearAllData(){
   if(!confirmBox('将清空本机的全部工程管理数据，且不可恢复。\n建议先导出备份。确定继续？'))return;
   if(!confirmBox('请再次确认：真的要清空全部数据吗？'))return;
-  DB=blankDB();saveState(true);refreshAll();toast('数据已清空');
+  DB=blankDB();saveState(true,"清空工程");refreshAll();toast('数据已清空');
 }
 function resetDemo(){
   if(!exampleSpace)return toast('请点击顶部查看示例','err');if(!confirmBox('覆盖当前全部工程数据并载入示例？'))return;
-  DB=seedDB();saveState(true);refreshAll();toast('已重置为示例数据');
+  DB=seedDB();saveState(true,"重置工程");refreshAll();toast('已重置为示例数据');
 }
 
 /* ======================= 应用路由与初始化 ======================= */

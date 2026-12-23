@@ -1,3 +1,4 @@
+const audit=require('./audit.cjs')
 const {Snapshots,free}=require('./snapshots.cjs')
 const rows16=require('./schema.cjs')
 const {DatabaseSync}=require('node:sqlite')
@@ -51,6 +52,7 @@ function engineeringPart(engineering){
  }
  if(!Array.isArray(list)||list.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('工程数据格式不正确 '+field)
  }
+ require('./allocations.cjs').validateAllocations(engineering)
  return {engineering}
 }
 function validate(v){
@@ -82,7 +84,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='1.7.1-beta.1'){
+ constructor(root,version='1.8.0-beta.1'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -96,6 +98,7 @@ class Store{
  if(!fresh&&(legacy||!fs.existsSync(stamp)||fs.readFileSync(stamp,'utf8')!==version))this.copy('upgrade')
  db.exec('CREATE TABLE IF NOT EXISTS vault(space TEXT, hash TEXT, content BLOB NOT NULL, PRIMARY KEY(space,hash))')
  if(legacy)rows16.migrate(db,validate)
+ audit.init(db)
  fs.writeFileSync(stamp,version)
  }
  get(k){return rows16.read(this.db,k)}
@@ -106,7 +109,8 @@ class Store{
   return {ext:extension(d.filename),bytes:bytesFor(this.db,k,d)}
  }
  exportJSON(){return portable(this.db,'deskV1')}
- set(k,v){
+ history(space,query){return audit.list(this.db,space,query)}
+ set(k,v,source='日常保存'){
   if(!['deskV1','exampleV1','personal'].includes(k)||typeof v!=='string')throw Error('无效数据')
   const db=this.db
   if(k==='personal')return void db.prepare('insert or replace into desk values(?,?)').run(k,v)
@@ -124,9 +128,9 @@ class Store{
     keep.add(d.hash)
    }
    for(const f of old)if(!keep.has(f.hash))db.prepare('DELETE FROM vault WHERE space=? AND hash=?').run(k,f.hash)
-   rows16.sync(db,k,meta)
+   rows16.sync(db,k,meta,audit.start(db,k,source))
    db.exec('COMMIT')
-  }catch(e){db.exec('ROLLBACK');throw e}
+  }catch(e){rows16.rollback(db,e)}
  }
  list(){return this.snaps.list().concat(fs.readdirSync(this.dir).filter(n=>re.test(n)).map(name=>({name,type:name.match(re)[1],time:Number(name.match(re)[2])}))).sort((a,b)=>b.time-a.time)}
  copy(type,time=Date.now()){
@@ -195,8 +199,8 @@ class Store{
   if(snap)this.snaps.restore(name,src)
   db=new DatabaseSync(src,{readOnly:true});check(db);value=portable(db,'deskV1')
  }finally{db?.close();if(snap)fs.rmSync(src,{force:true})}
- this.replace(value)
+ this.replace(value,"备份恢复")
  }
- replace(value){decodeCollection(value);this.copy('before');this.set('deskV1',value)}
+ replace(value,source='完整导入'){decodeCollection(value);this.copy('before');this.set('deskV1',value,source)}
 }
 module.exports=Store

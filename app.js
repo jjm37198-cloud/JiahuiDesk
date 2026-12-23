@@ -132,8 +132,8 @@ function load(){
  rules=[{id:'demo-rule',title:'每月结账复核',owner:'我',module:mods[0],project:'月度结账',note:'',periodMode:'当月',freq:4,start:day(),end:'',lead:0,clock:'',priority:'高',enabled:true,scanned:day()}]
  }
  selectedProject='SAP项目';syncProject();showArchive=false;render()}
-function write(k,v){try{desk('write',k,v);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
-function save(){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering})))return true;load();return false}
+function write(k,v,source){try{desk('write',k,v,source);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
+function save(source){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering}),source))return true;load();return false}
 
 
 function switchMode(){if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
@@ -872,13 +872,20 @@ function trySample(){
  const bytes=WorkbookIO.workbook(template14(true))
  return openImport({name:'本月示例数据.xlsx',size:bytes.length,arrayBuffer:async()=>bytes})
 }
+const rowHead=['源行','日期','凭证','科目','供应商','币种','口径','原因','上行余额','借方','贷方','应有余额','表内余额','表内减应有']
+let aoFaults=[]
+function faultTable(){
+ if(!aoResult.length)return ''
+ return '<h3>逐行异常 · '+aoFaults.length+' 处</h3><p>同末级科目、供应商、币种按源行顺序计算，借正贷负。上行表内余额加借减贷，首行无期初时参考余额表期初。原币与宽扎分别核对。逆序或重复期初请先检查原表。最多预览 100 处。</p>'+(aoFaults.length?'<div class=scroll><table style="white-space:nowrap">'+[rowHead,...aoFaults.slice(0,100)].map((r,j)=>'<tr>'+r.map(x=>j?'<td>'+esc(x)+'</td>':'<th>'+esc(x)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')
+}
 let aoOpen=false,aoPair=[],aoResult=[],aoMsg='',aoRead=false,aoEpoch=0
 const aoHead=['末级科目','供应商','币种','口径','结果','表内期初','累计借方','累计贷方','表内期末','明细期初','明细借方','明细贷方','借方差额','贷方差额']
 function aoReset(open=false){
  aoEpoch++;aoOpen=open;aoPair=[];aoResult=[];aoMsg='';aoRead=false
 }
 function aoPreview(){
- aoResult=aoPair[0]&&aoPair[1]?Angola.reconcile(aoPair[0].records,aoPair[1].records):[]
+ aoFaults=[]
+ aoResult=aoPair[0]&&aoPair[1]?Angola.reconcile(aoPair[0].records,aoPair[1].records,aoFaults):[]
  aoResult.sort((a,b)=>Number(a[4]==='一致')-Number(b[4]==='一致'))
 }
 async function aoFile(k,file){
@@ -911,17 +918,17 @@ function aoCommit(){
  if(!confirm(end+' 年初累计，待核对 '+n+' 项。'+(old.length?'保存为新版本并保留旧版？':'确认保存两张表？')))return
  const group=uid()
  batches.unshift(...aoPair.map(b=>({...b,id:uid(),date:day(),time:now(),group,revision:rev})))
- if(save()){aoHistory(0);aoMsg='已保存 '+end+' 第 '+rev+' 版';render()}
+ if(save("双表导入")){aoHistory(0);aoMsg='已保存 '+end+' 第 '+rev+' 版';render()}
 }
 function aoExport(){
- exportWorkbook('往来核对-'+aoPair[0].end,[{name:'累计核对',rows:[aoHead,...aoResult]},...aoPair.map((b,i)=>({name:i?'明细账':'余额表',rows:[['源行','期间','科目','供应商','币种','日期','凭证','摘要','期初','期初宽扎','借方','借方宽扎','贷方','贷方宽扎','余额','余额宽扎','账龄'],...b.records.map(t=>[t.line,t.period,t.code,t.vendor,t.currency,t.date,t.voucher,t.summary,t.open,t.openBase,t.dr,t.drBase,t.cr,t.crBase,t.close,t.closeBase,t.age])]}))])
+ exportWorkbook('往来核对-'+aoPair[0].end,[{name:'累计核对',rows:[aoHead,...aoResult]},{name:"逐行异常",rows:[rowHead,...aoFaults]},...aoPair.map((b,i)=>({name:i?'明细账':'余额表',rows:[['源行','期间','科目','供应商','币种','日期','凭证','摘要','期初','期初宽扎','借方','借方宽扎','贷方','贷方宽扎','余额','余额宽扎','账龄'],...b.records.map(t=>[t.line,t.period,t.code,t.vendor,t.currency,t.date,t.voucher,t.summary,t.open,t.openBase,t.dr,t.drBase,t.cr,t.crBase,t.close,t.closeBase,t.age])]}))])
 }
 function aoView(){
  const seen=new Set(),n=aoResult.filter(r=>r[4]!=='一致').length
  return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>选择两份同年 1 月至当月的 .xlsx 首表。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
  [0,1].map(i=>{const b=aoPair[i];return '<div class=file-zone><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?b.name:'待选择')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':'')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden type=file accept=".xlsx" id=ao'+i+' onchange="aoFile('+i+',this.files[0])"></div>'}).join('')+
  (aoMsg?'<p class=callout>'+esc(aoMsg)+'</p>':'')+
- (aoResult.length?'<div class=row><h3>待核对 '+n+' / '+aoResult.length+' 项</h3>'+button('导出全部核对结果','aoExport()','push')+(aoRead?'':button('保存双表','aoCommit()','primary'))+'</div><p>按供应商名称精确匹配，借正贷负。核对期初、累计借贷和余额表平衡关系，不验证明细逐行滚动余额。差额为余额表减明细账。优先展示差异，最多预览 100 行。</p><div class=scroll><table style="white-space:nowrap">'+[aoHead,...aoResult.slice(0,100)].map((r,j)=>'<tr>'+r.map(v=>j?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')+
+ faultTable()+(aoResult.length?'<div class=row><h3>待核对 '+n+' / '+aoResult.length+' 项</h3>'+button('导出全部核对结果','aoExport()','push')+(aoRead?'':button('保存双表','aoCommit()','primary'))+'</div><p>按供应商名称精确匹配，借正贷负。核对期初、累计借贷和余额表平衡关系，同时检查明细逐行滚动余额。差额为余额表减明细账。优先展示差异，最多预览 100 行。</p><div class=scroll><table style="white-space:nowrap">'+[aoHead,...aoResult.slice(0,100)].map((r,j)=>'<tr>'+r.map(v=>j?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')+
  '</div><div class="panel section14"><h3>累计快照</h3><p>各月独立保存，不跨月相加，不计入常规工作月报。</p>'+batches.map((b,i)=>{
  if(!b.aoa||b.kind!==2)return ''
  const current=!seen.has(b.end);seen.add(b.end)
@@ -1018,7 +1025,7 @@ function commitBatch(s,ok){
  }
  batches.unshift(batch)
  buildLastReport(day())
- return save()
+ return save("表格导入")
 }
 function applyImport(){
  const s=importState
@@ -1042,7 +1049,7 @@ function removeLedgerBatch(i){
  if(!b||!b.kind||!confirm('撤销「'+b.name+' / '+b.sheet+'」的 '+b.count+' 行'+kinds14[b.kind]+'？月报统计会更新，已编辑的正文将保留。'+(demo?'':'撤销前将先备份。')))return
  if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，未撤销。'+e.message);return}}
  batches.splice(i,1)
- if(save()){importMessage='已撤销该批资料。可导入修正后的文件。';render()}
+ if(save('撤销导入')){importMessage='已撤销该批资料。可导入修正后的文件。';render()}
 }
 function exportBatch(i){
  const b=batches[i],keys=keys14[b.kind]

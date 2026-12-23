@@ -8,7 +8,7 @@ function schema(db){
  CREATE INDEX task_due ON tasks(space,json_extract(body,'$.due'));
  CREATE INDEX task_owner ON tasks(space,json_extract(body,'$.owner'),json_extract(body,'$.status'));`)
 }
-function sync(db,k,raw){
+function sync(db,k,raw,changes){
  const v=JSON.parse(raw),orders={}
  for(const [name,[table,id]] of Object.entries(keys)){
   const old=new Map(db.prepare('SELECT rid,body FROM '+table+' WHERE space=?').all(k).map(r=>[r.rid,r.body]))
@@ -28,14 +28,19 @@ function sync(db,k,raw){
     item.records=hash
    }
    const body=JSON.stringify(item)
-   if(old.get(key)!==body)put.run(k,key,body)
+   if(old.get(key)!==body){
+    changes?.log(name,key,old.has(key)?JSON.parse(old.get(key)):null,item)
+    put.run(k,key,body)
+   }
    old.delete(key)
   }
   for(const key of old.keys()){
+   changes?.log(name,key,JSON.parse(old.get(key)),null)
    if(name==='batches')db.prepare('DELETE FROM ledger WHERE space=? AND batch=?').run(k,key)
    db.prepare('DELETE FROM '+table+' WHERE space=? AND rid=?').run(k,key)
   }
  }
+ changes?.meta(v)
  const meta=JSON.stringify({orders,draft:v.draft,reminder:v.reminder,engineering:v.engineering})
  db.prepare('INSERT INTO desk(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v<>excluded.v').run(k,meta)
 }
@@ -68,6 +73,12 @@ function migrate(db,validate){
   db.exec('PRAGMA user_version=2')
   for(const {k,v} of rows)if(read(db,k)!==validate(JSON.parse(v)))throw Error('迁移内容校验失败')
   db.exec('COMMIT')
- }catch(e){db.exec('ROLLBACK');throw e}
+ }catch(e){rollback(db,e)}
 }
-module.exports={read,sync,migrate}
+function rollback(db,error){
+ // SQLITE_FULL may have ended the transaction before control returns to JS.
+ if(db.isTransaction!==false)db.exec('ROLLBACK')
+ if(error.errcode===13)throw Object.assign(new Error('磁盘空间不足或数据库已达到容量上限，请检查可用空间后重试。',{cause:error}),{errcode:13})
+ throw error
+}
+module.exports={read,sync,migrate,rollback}
