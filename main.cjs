@@ -21,7 +21,11 @@ app.whenReady().then(async()=>{
  }
  function exportLocal(){
   const target=dialog.showSaveDialogSync(win,{title:'导出个人库 · 请选择新的文件名',defaultPath:'佳慧备份-'+Date.now()+'.json',filters:[{name:'JSON',extensions:['json']}]})
-  return safety.exportTo(target)
+  try{
+   const ok=safety.exportTo(target)
+   if(ok)store.event('deskV1','导出完整备份',{file:path.basename(target)})
+   return ok
+  }catch(e){try{store.event('deskV1','导出失败',{reason:e.message.slice(0,120)})}catch{}throw e}
  }
  function secondFolder(){
   const dirs=dialog.showOpenDialogSync(win,{title:'选择本机其他磁盘或移动硬盘，请勿选择云盘',properties:['openDirectory']})
@@ -63,10 +67,20 @@ app.whenReady().then(async()=>{
  ipcMain.on('desk',(e,op,k,v,source)=>{
  try{
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
- const ops={safety:safetyInfo,exportLocal,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:()=>store.recover(k),import:()=>store.replace(k),folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
+ const preview=()=>store.preview(v==='restore'?store.backupData(k):k)
+ const applyRestore=()=>{
+  if(!v?.reason?.trim()||!v.hash)throw Error('缺少恢复原因或未预览')
+  const file=op==='restore'?k:path.basename(v.file||'JSON')
+  const value=op==='restore'?store.backupData(k):k
+  if(require('node:crypto').createHash('sha256').update(value).digest('hex')!==v.hash)throw Error('来源已变化，请重新预览')
+  store.replace(value,op==='restore'?'备份恢复':'完整导入',file,v.reason.trim().slice(0,300))
+ }
+ const ops={preview,safety:safetyInfo,exportLocal,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:applyRestore,import:applyRestore,folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
  if(!Object.hasOwn(ops,op))throw Error('无效操作')
  e.returnValue={value:ops[op]()}
- }catch(err){e.returnValue={error:err.message}}
+ }catch(err){
+ if(op==='preview'&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame)try{store.event('deskV1','恢复预检失败',{reason:err.message.slice(0,150)})}catch{}
+ e.returnValue={error:err.message}}
  })
  await win.loadFile('index.html')
  if(smoke){

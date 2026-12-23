@@ -1579,12 +1579,25 @@ function refresh(){
  if(page===5&&$('copies'))items.forEach((r,i)=>$('restore'+i).onclick=()=>recover('restore',r.name))
  }catch(e){$('stamp').textContent='无法读取备份：'+e.message}
 }
-function recover(op,value){
- if(!confirm('将替换个人事项、人员、项目、周期规则、导入数据、月报、固定资料、工程台账、提醒设置与草稿（旧备份没有工程数据时将清空工程台账）。软件会先备份当前数据，确认继续？'))return
- try{desk(op,value);load();generateCycles(true);render();refresh();alert('恢复成功，共 '+data.length+' 条事项')}catch(e){alert('恢复失败：'+e.message)}
+function recover(op,value,file){
+ let plan
+ try{plan=desk('preview',value,op)}catch(e){alert('恢复预检未通过：'+e.message);return}
+ const modal=document.createElement('dialog')
+ modal.style.cssText='max-width:620px;padding:24px;border:0;border-radius:16px'
+ modal.innerHTML='<h2>恢复前复核</h2><p>来源：'+esc(file||value)+'</p><p>当前：'+esc(plan.before)+'</p><p>恢复后：'+esc(plan.after)+'</p><p>将先创建备份，再替换个人库全部业务数据，保留本机历史。'+(op==='restore'?'本机快照不回滚操作日志。':plan.logs?'来源日志 '+plan.logs+' 条，将去重并标注迁入。':'旧文件不含历史日志。')+'</p><form><input required maxlength="300" placeholder="必填：恢复原因" style="width:100%"><p><button type="button">取消</button> <button class="primary" type="submit">确认恢复</button></p></form>'
+ document.body.appendChild(modal)
+ modal.onclose=()=>modal.remove()
+ modal.querySelector('button').onclick=()=>modal.close()
+ modal.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const reason=modal.querySelector('input').value.trim()
+  if(!reason)return alert('请填写恢复原因')
+  try{desk(op,value,{file,reason,hash:plan.hash});modal.close();load();generateCycles(true);render();refresh();alert('恢复成功，共 '+data.length+' 条事项')}catch(e){alert('恢复失败：'+e.message)}
+ }
+ modal.showModal()
 }
 function backup(){
- $('app').innerHTML+='<br><div class=panel><h3>个人数据库 · SQLite</h3><p>事项、人员、项目、草稿、周期规则、导入数据、月报、工程台账、提醒设置和固定资料均保存在本机。归档文件包含在快照及 JSON 备份中，网址仅保存链接。运行期间自动创建小时、每日、每周和每月恢复点。关机后下次启动补做当前快照。手动及恢复前备份不会自动清理。</p>'+(demo?'<p>请返回个人模式管理备份。</p>':'<nav><button class=primary id=manual>立即备份</button><button id=folder>打开备份目录</button><button id=exportJson>导出 JSON</button><button id=importJson>导入 JSON</button><input hidden id=file type=file accept=".json"></nav><p>请定期把 JSON 另存到安全的其他磁盘。导入会替换个人数据。</p><table><thead><tr><th>备份类型</th><th>备份时间</th><th>操作</th></tr></thead><tbody id=copies></tbody></table>')+'</div>'
+ $('app').innerHTML+='<br><div class=panel><h3>个人数据库 · SQLite</h3><p>事项、人员、项目、草稿、周期规则、导入数据、月报、工程台账、提醒设置和固定资料均保存在本机。完整 JSON 包含个人库历史日志及本版起删除或改写的导入批次明细，请在授权范围内妥善保管。归档文件包含在快照及 JSON 备份中，网址仅保存链接。运行期间自动创建小时、每日、每周和每月恢复点。关机后下次启动补做当前快照。手动及恢复前备份不会自动清理。</p>'+(demo?'<p>请返回个人模式管理备份。</p>':'<nav><button class=primary id=manual>立即备份</button><button id=folder>打开备份目录</button><button id=exportJson>导出 JSON</button><button id=importJson>导入 JSON</button><input hidden id=file type=file accept=".json"></nav><p>请定期把 JSON 另存到安全的其他磁盘。导入会替换个人数据。</p><table><thead><tr><th>备份类型</th><th>备份时间</th><th>操作</th></tr></thead><tbody id=copies></tbody></table>')+'</div>'
  if(demo)return
  $('app').innerHTML+='<div id=storage16 class="panel section14"></div>';storagePanel()
  $('manual').onclick=()=>{try{desk('manual');refresh();storagePanel()}catch(e){alert('备份失败：'+e.message)}}
@@ -1595,7 +1608,7 @@ function backup(){
  try{
  const v=JSON.parse(await e.target.files[0].text())
  if(!Array.isArray(v.data)||!v.data.every(r=>mods.includes(r.module))||v.draft&&!mods.includes(v.draft.module))throw Error()
- recover('import',JSON.stringify(v))
+ recover('import',JSON.stringify(v),e.target.files[0].name)
  }catch{alert('请选择旧版工作台导出的完整 JSON 备份')}finally{e.target.value=''}
  }
  refresh()

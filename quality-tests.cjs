@@ -20,7 +20,7 @@ for(let demo of [true,false]){
   const home=()=>A.get('fh').innerHTML
   assert(home().includes('导出 JSON')&&home().includes('备份测试告警')&&home().includes('新增已达 30 条'))
   A.run(`data=[{title:'测试逾期',id:'1',due:day(-1),owner:'我',module:'审核'},{title:'测试今日',id:'2',due:day(),owner:'我',module:'审核'},{title:'已办测试',id:'3',due:day(),status:'已完成'}]
-  engineering={projects:[],suppliers:[],contracts:[{id:'c',endDate:day(30),status:'履行中'}],payments:[{id:'p',amount:12,status:'已付清',invoiceStatus:'未开票',payDate:day(-30)}],payables:[{id:'b',amount:12,dueDate:day(7)}],progress:[]};jump('home')`)
+  engineering={projects:[],suppliers:[],contracts:[{id:'c',endDate:day(30),status:'履行中'}],payments:[{id:'p',amount:12,status:'已付清',invoiceStatus:'未开票',payDate:day(-30)}],payables:[{id:'b',amount:12,confirmDate:day(),dueDate:day(7)}],progress:[]};jump('home')`)
   assert(home().includes('合同到期核查')&&home().includes('应付到期核查')&&home().includes('核查发票'))
   assert(home().includes('测试今日')&&!home().includes('已办测试'))
   A.deskTab(1);assert(home().includes('逾期 1'))

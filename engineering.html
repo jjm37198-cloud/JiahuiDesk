@@ -792,7 +792,7 @@ const esc = s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt
 const fmtNum = n=>{const v=Number(n);return isFinite(v)?v.toLocaleString('zh-CN',{maximumFractionDigits:2}):'—'};
 const fmtMoney = n=>{const v=Number(n);if(!isFinite(v))return '—';if(Math.abs(v)>=1e8)return (v/1e8).toFixed(2)+' 亿';if(Math.abs(v)>=1e4)return (v/1e4).toFixed(2)+' 万';return fmtNum(v)};
 const fmtDate = s=>s?String(s).slice(0,10):'—';
-const today = ()=>new Date().toISOString().slice(0,10);
+const today = ()=>{const d=new Date();return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
 /* 将日期 / Excel日期 / "2026年12月" / "2026-12" 统一为 YYYY-MM */
 function monthOf(v){
   if(!v)return '';
@@ -902,7 +902,7 @@ function projectSummaryScope(pid){
 /* 供应商应付 vs 付款比对：应付按原币，付款按同币种直接比较 */
 const paidRecord=p=>['已付清','部分付款'].includes(p.status)
 function paidBase(p){
- if(!paidRecord(p))return 0
+ if(!paidRecord(p)||fxCheck(p))return 0
  if(p.amountAOA!=null&&p.amountAOA!=='')return Number(p.amountAOA)
  return p.currency==='AOA'?Number(p.amount):p.fxRate>0?Number(p.amount)*p.fxRate:NaN
 }
@@ -1158,7 +1158,7 @@ function seedDB(){
   const C=(name,no,pid,sid,type,cur,amount,rate,signDate,status)=>{
     const fx=fxRateOf(cur,rate);
     return {id:uid(),name,contractNo:no,projectId:pid,supplierId:sid,type,currency:cur,amount,fxRate:fx,
-      amountAOA:Math.round(amount*fx),signDate,status,note:''};
+      amountAOA:fxRounded(amount,fx)/100,signDate,status,note:''};
   };
   const c1=C('电解铝一期主体施工合同','HT-2025-001',p1.id,s1.id,'施工合同','CNY',1680000000,125,'2025-03-10','履行中');
   const c2=C('电解铝一期电解槽设备采购合同','HT-2025-002',p1.id,s2.id,'采购合同','USD',105000000,900,'2025-04-18','履行中');
@@ -1211,8 +1211,8 @@ function seedDB(){
   const Y=(pid,payee,sid,cid,type,cur,amt,rate,contractRate,date,status,invStatus,invCur,invAmt,invDate,invNo,note)=>{
     const fx=fxRateOf(cur,rate),cr=fxRateOf(cur,contractRate);
     return {id:uid(),projectId:pid,payee,supplierId:sid,contractId:cid,payType:type,currency:cur,amount:amt,fxRate:fx,
-      amountAOA:Math.round(amt*fx),contractRate:cr,fxGainLoss:Math.round(amt*(fx-cr)),
-      bookAmount:Math.round(amt*fx),payDate:date,status,invoiceStatus:invStatus,invoiceCurrency:invCur,
+      amountAOA:fxRounded(amt,fx)/100,contractRate:cr,fxGainLoss:Math.round(amt*(fx-cr)),
+      bookAmount:fxRounded(amt,fx)/100,payDate:date,status,invoiceStatus:invStatus,invoiceCurrency:invCur,
       invoiceAmount:invAmt,invoiceDate:invDate,invoiceNo:invNo,note};
   };
   d.payments=[
@@ -1238,7 +1238,7 @@ function seedDB(){
   const I=(pid,cat,desc,cur,amt,rate,date,alloc)=>{
     const fx=fxRateOf(cur,rate);
     return {id:uid(),projectId:pid,category:cat,description:desc,currency:cur,amount:amt,fxRate:fx,
-      amountAOA:Math.round(amt*fx),occDate:date,allocationProjectIds:alloc||[],note:''};
+      amountAOA:fxRounded(amt,fx)/100,occDate:date,allocationProjectIds:alloc||[],note:''};
   };
   const K=(pid,cat,desc,aoa,date,alloc)=>I(pid,cat,desc,'AOA',aoa,1,date,alloc);
   d.cip=[
@@ -1684,6 +1684,7 @@ function fxRounded(amount,rate){
  return Number(scale<0?n*10n**BigInt(-scale):(n+den/2n)/den)
 }
 function fxCheck(r){
+ if(!CURRENCIES.includes(r.currency)||r.currency!=='AOA'&&!(Number(r.fxRate)>0))return '币种或汇率待人工复核'
  if(r.currency==='AOA'&&r.fxRate!=null&&r.fxRate!==''&&Number(r.fxRate)!==1)return '宽扎汇率须为 1，请人工复核'
  if(r.amountAOA==null||r.amountAOA==='')return
  const wanted=fxRounded(r.amount,fxRateOf(r.currency,r.fxRate))
@@ -1910,7 +1911,7 @@ function viewDashboard(){
   const inS=r=>inProjectScope(r,scope);
   const ps=scope?DB.projects.filter(p=>scope.has(p.id)):DB.projects, masters=ps.filter(p=>p.type==='主体工程');
   const inProgress=ps.filter(p=>p.status==='在建').length;
-  const contracts=DB.contracts.filter(inS),payments=DB.payments.filter(inS).filter(paidRecord),cipRows=DB.cip.filter(inS),assets=DB.assets.filter(inS);
+  const contracts=DB.contracts.filter(inS).filter(x=>!fxCheck(x)),payments=DB.payments.filter(inS).filter(paidRecord).filter(x=>!fxCheck(x)),cipRows=DB.cip.filter(inS).filter(x=>!fxCheck(x)),assets=DB.assets.filter(inS);
   const contractTotal=contracts.reduce((s,c)=>s+(Number(c.amountAOA)||amountAOA(c.amount,c.currency,c.fxRate)),0);
 const paid=payments.reduce((s,p)=>s+paidBase(p),0);
   const booked=payments.reduce((s,p)=>s+(Number(p.bookAmount)||0),0);
@@ -2249,7 +2250,7 @@ function viewPayments(){
   if(FILTER.currency)rows=rows.filter(r=>r.currency===FILTER.currency);
   rows=bySearch(rows,['payee','payType','note','invoiceNo']);
 
-const paidRows=rows.filter(paidRecord),aoaTotal=paidRows.reduce((s,p)=>s+paidBase(p),0);
+const paidRows=rows.filter(paidRecord).filter(x=>!fxCheck(x)),aoaTotal=paidRows.reduce((s,p)=>s+paidBase(p),0);
   const book=paidRows.reduce((s,r)=>s+(Number(r.bookAmount)||0),0);
   const fxTotal=paidRows.reduce((s,r)=>s+fxGainLoss(r),0);
   const byCur={};paidRows.forEach(r=>{const c=r.currency||'AOA';byCur[c]=(byCur[c]||0)+(Number(r.amount)||0)});
@@ -2306,7 +2307,7 @@ const paidRows=rows.filter(paidRecord),aoaTotal=paidRows.reduce((s,p)=>s+paidBas
    ========================================================================== */
 
 /* ======================= 在建工程构成 ======================= */
-function aoaOf(r){return Number(r.amountAOA)||amountAOA(r.amount,r.currency,r.fxRate)}
+function aoaOf(r){if(fxCheck(r))return 0;return Number(r.amountAOA)||amountAOA(r.amount,r.currency,r.fxRate)}
 /* 在建工程按不含税确认口径归集 */
 function cipNetAoaOf(r){return Number(r.amountNetAOA)||netAOA(r.amount,r.taxMode,r.taxRate,r.currency,r.fxRate)}
 function viewCIP(){
@@ -2652,7 +2653,7 @@ function viewContracts(){
   if(FILTER.status)rows=rows.filter(r=>r.status===FILTER.status);
   if(FILTER.currency)rows=rows.filter(r=>r.currency===FILTER.currency);
   rows=bySearch(rows,['name','contractNo','note']);
-  const aoaTotal=rows.reduce((s,r)=>s+(Number(r.amountAOA)||amountAOA(r.amount,r.currency,r.fxRate)),0);
+  const aoaTotal=rows.reduce((s,r)=>s+aoaOf(r),0);
   const netTotal=rows.reduce((s,r)=>s+(Number(r.amountNetAOA)||netAOA(r.amount,r.taxMode,r.taxRate,r.currency,r.fxRate)),0);
   const byCur={};rows.forEach(r=>{const c=r.currency||'CNY';byCur[c]=(byCur[c]||0)+(Number(r.amount)||0)});
   const curDetail=CURRENCIES.filter(c=>byCur[c]).map(c=>curSymbol(c)+fmtNum(byCur[c])).join('　·　')||'—';
@@ -3494,7 +3495,8 @@ if(v&&v!==CURRENT_VIEW){Object.assign(FILTER,{month:'',status:'',category:'',cur
   gf.innerHTML='<option value="">全部项目</option>'+projOptions().map(o=>'<option value="'+esc(o.v)+'">'+esc(o.l)+'</option>').join('');
   if(FILTER.project&&!DB.projects.some(p=>p.id===FILTER.project))FILTER.project='';
   gf.value=FILTER.project;
-  $('#content').innerHTML=VIEW_FN[CURRENT_VIEW]();
+  const held=['payments','contracts','cip'].flatMap(k=>DB[k].filter(r=>fxCheck(r)))
+  $('#content').innerHTML=(held.length?'<p style="color:#b42318">全库有 '+held.length+' 条折算异常，请核对付款、合同和在建工程明细。异常折算不计入首页宽扎汇总，原始明细保留。</p>':'')+VIEW_FN[CURRENT_VIEW]();
   $('#content').scrollTop=0;
 }
 function refreshAll(){renderView();updateStorageInfo()}

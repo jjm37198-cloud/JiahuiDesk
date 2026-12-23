@@ -35,6 +35,27 @@ for(let demo of [true,false]){
  A.apChange('group','g1');checkAP('第1版')
  A.run('exportWorkbook=(n,s)=>window.out=WorkbookIO.workbook(s);apExport()')
  assert(A.out.length>1000);fs.writeFileSync(require('os').tmpdir()+'/jh-check-ap.xlsx',A.out)
+ A.run(`
+ exportWorkbook=(n,s)=>window.sheets=s
+ engineering.payables[0].confirmDate=day(1)
+ apChange('mode','project');apExport()
+ `)
+ assert.equal(A.sheets[0].rows.length,1)
+ assert.equal(A.sheets.at(-1).name,'已排除明细')
+ checkAP('未来确认');checkAP('确认日待核')
+ A.run(`
+ engineering.payables[0].confirmDate=day()
+ engineering.payments=[{id:'f',payDate:day(1)}]
+ engineering.allocations[0].paymentId='f'
+ apChange('mode','project');apExport()
+ `)
+ assert.equal(A.sheets[0].rows[1][3],100)
+ A.run(`
+ batches[0].records[0].close='999'
+ apChange('mode','ledger');apExport()
+ `)
+ assert(!A.sheets[0].rows.some(x=>x[0]==='USD'))
+ assert.equal(A.sheets.at(-1).name,'已排除明细')
  console.log('PASS AP tabs, ledger revisions, separate currencies, partial and void, overdue, export')
 if(!demo){
  E.assert=assert
@@ -44,6 +65,7 @@ if(!demo){
  DB.contracts=['A','B'].map(id=>({...common,id,name:id,contractNo:'HT-'+id}))
  const bill={...common,id:'v',amount:100,contractId:'A'}
  const payment={...common,id:'x',payee:'Vendor',amount:100,contractId:'B',status:'已付清',fxRate:920,bookAmount:92000,amountAOA:92000}
+ assert.equal(paidBase({...payment,amountAOA:1}),0)
  DB.payments=[];DB.payables=[]
  const hdr=['合同编号','付款金额','付款状态','付款币种','汇率','折合宽扎金额','付款日期']
  IMPORT={entKey:'payments'}

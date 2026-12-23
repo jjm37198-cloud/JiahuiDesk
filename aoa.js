@@ -31,6 +31,7 @@ function parse(rows,k){
  if(!/^(2202|2241|1123)/.test(code)&&!(k&&/^(2202|2241|1123)$/.test(r[3]))){skipped++;continue}
  if(!vendor)throw Error('缺少供应商名称')
  const cur=[r[k?8:5],r[k?7:3]].map(x=>currencies.find(a=>a.includes(x?.toUpperCase()))?.[1])
+ if([r[k?8:5],r[k?7:3]].some((v,i)=>v&&!cur[i]))throw Error('币种编码或名称未识别，请人工复核：'+[r[k?7:3],r[k?8:5]].join(' / '))
  if(!cur.some(Boolean)||cur[0]&&cur[1]&&cur[0]!==cur[1])throw Error('原币不支持或编码与名称冲突')
  const opening=k&&/^(期初余额|年初余额|上年结转|期初|年初结转)$/.test(summary)
  let date=''
@@ -58,12 +59,41 @@ function parse(rows,k){
  if(!records.length)throw Error('未找到 2202、2241、1123 的有效记录，请检查是否为空模板')
  return {records,end,skipped}
 }
+function review(t,i){
+ const issues=[]
+ const raw=t.source?JSON.parse(t.source):null
+ if(!currencies.some(a=>a[1]===t.currency))issues.push('币种未知')
+ if(raw){
+  for(const j of i?[7,8]:[3,5])if(raw[j]&&!currencies.some(a=>a[1]===t.currency&&a.includes(String(raw[j]).toUpperCase())))issues.push('源币种待复核')
+ }
+ for(const [k,j] of (i?[['dr',15],['cr',17],['close',20]]:[['open',19],['dr',21],['cr',23],['close',26]])){
+  const x=money(t[k]),y=money(t[k+'Base'])
+  if(t.currency==='AOA'&&x!==y)issues.push('宽扎原本币不符')
+  if((!x)!==(!y))issues.push('单边金额待复核')
+  if(['open','close'].includes(k)&&t[k+'Dir']!==(x<0n||y<0n?'贷':x||y?'借':'平')&&(x||y||t[k+'Dir']==null))issues.push('余额方向待核')
+
+ }
+ return [...new Set(issues)]
+}
 function reconcile(b,l,exceptions=[]){
+ const seenKeys=new Map()
+
  const groups=new Map()
  for(const [i,list] of [b,l].entries())for(const t of list)for(const suffix of ['','Base']){
  const id=[t.code,t.vendor,t.currency,suffix?'本币 AOA':'原币'],key=JSON.stringify(id)
  if(!groups.has(key))groups.set(key,{id,v:Array(8).fill(0n),seen:[false,false],hasOpening:false,running:0n,started:false,date:'',faults:0})
  const a=groups.get(key),v=a.v;a.seen[i]=true
+ if(!suffix){
+  const dup=JSON.stringify([i,t.code,t.vendor,t.currency,t.date,t.type,t.voucher,t.summary,t.open,t.openBase,t.dr,t.drBase,t.cr,t.crBase,...(i?[]:[t.close,t.closeBase])])
+  const reasons=review(t,i)
+  if(seenKeys.has(dup))reasons.push('疑似重复，另见第'+seenKeys.get(dup)+'行')
+  else seenKeys.set(dup,t.line)
+  if(reasons.length){
+   const msg=(i?'明细':'余额')+'第'+t.line+'行 '+reasons.join('/')
+   a.flags??=new Set();if(a.flags.size<5)a.flags.add(msg)
+   exceptions.push([t.line,t.date,t.voucher,...id,msg,'','','','','',''])
+  }
+ }
  if(!i){v[0]+=money(t['open'+suffix]);v[3]+=money(t['close'+suffix])}
  if(i){
   const actual=money(t['close'+suffix]),debit=money(t['dr'+suffix]),credit=money(t['cr'+suffix])
@@ -87,7 +117,7 @@ function reconcile(b,l,exceptions=[]){
  }
  v[1+i*4]+=money(t['dr'+suffix]);v[2+i*4]+=money(t['cr'+suffix])
  }
- return Array.from(groups.values(),({id,v,seen,hasOpening,faults,running})=>{
+ return Array.from(groups.values(),({id,v,seen,hasOpening,faults,running,flags})=>{
  const [o,d,c,e,x,y,z]=v,issues=[]
  if(!seen.every(Boolean))issues.push('缺一张表')
  if(o+d-c!==e)issues.push('余额不平')
@@ -95,6 +125,7 @@ function reconcile(b,l,exceptions=[]){
  if(d!==y||c!==z)issues.push('发生额不符')
  if(faults)issues.push('逐行异常 '+faults+' 处')
  if(seen.every(Boolean)&&running!==e)issues.push('明细期末不符')
+ if(flags)issues.push(...flags)
  return [...id,issues.join('、')||'一致',...[o,d,c,e,x,y,z,d-y,c-z].map(fmt)]
  })
 }
@@ -105,6 +136,17 @@ function sample(){return templates.map((h,k)=>({name:k?'明细账':'发生额及
  r.splice(k?15:21,7,...(i===1?[0,0,n,b]:[n,b,0,0]),dir,n,b)
  return r
  })]}))}
-return {parse,reconcile,sample,money,fmt}
+function verify(t,i){
+ const raw=JSON.parse(t.source)
+ if(!Array.isArray(raw))throw Error('缺少原始行')
+ for(const [k,j] of (i?[['dr',15],['cr',17],['close',20]]:[['open',19],['dr',21],['cr',23],['close',26]])){
+  for(const h of [0,1]){
+   const n=money(t[k+(h?'Base':'')])
+   if(money(raw[j+h])!==(n<0n&&['open','close'].includes(k)?-n:n))throw Error('原始行与金额不一致，请人工复核第 '+t.line+' 行')
+  }
+ }
+ if(raw[i?5:1]!==t.code||raw[i?9:10]!==t.vendor)throw Error('原始科目或供应商不一致，请人工复核')
+}
+return {parse,reconcile,sample,money,fmt,verify}
 })()
 if(typeof module!=='undefined')module.exports=Angola

@@ -3,6 +3,9 @@ const {randomUUID,createHash}=require('node:crypto')
 const names={data:'工作事项',members:'人员',projects:'工作项目',rules:'周期规则',reports:'月报',docs:'固定资料',batches:'导入批次',reminder:'提醒设置',settings:'工程设置',allocations:'逐笔核销',payments:'付款',payables:'应付',contracts:'合同',documents:'工程资料',progress:'进度',suppliers:'供应商',projectSuppliers:'项目供应商',assets:'资产',assetChanges:'资产变更',cip:'在建工程',transfers:'转固'}
 function init(db){
  db.exec(`CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,space TEXT,stamp TEXT,actor TEXT,tx TEXT,source TEXT,kind TEXT,rid TEXT,action TEXT,prior TEXT,current TEXT);
+ CREATE TABLE IF NOT EXISTS batch_proof(space TEXT,hash TEXT,body TEXT NOT NULL,PRIMARY KEY(space,hash));
+ CREATE TRIGGER IF NOT EXISTS proof_update BEFORE UPDATE ON batch_proof BEGIN SELECT RAISE(ABORT,'存档只读'); END;
+ CREATE TRIGGER IF NOT EXISTS proof_delete BEFORE DELETE ON batch_proof BEGIN SELECT RAISE(ABORT,'存档只读'); END;
  CREATE INDEX IF NOT EXISTS audit_space ON audit(space,seq);
  CREATE TRIGGER IF NOT EXISTS audit_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'日志只读'); END;
  CREATE TRIGGER IF NOT EXISTS audit_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'日志只读'); END;`)
@@ -24,7 +27,12 @@ function start(db,space,source){
  const raw=db.prepare('SELECT v FROM desk WHERE k=?').get(space)?.v
  const old=raw?JSON.parse(raw):{}
  if(source!=='日常保存')insert.run(space,stamp,actor,tx,source,'系统','',source,null,null)
- return {log,meta(next){
+ return {log,archive(id,hash){
+ const records=db.prepare('SELECT body FROM ledger WHERE space=? AND batch=? ORDER BY pos').all(space,id).map(x=>JSON.parse(x.body))
+ const body=JSON.stringify(records)
+ if(digest(body)!==hash)throw Error('历史批次校验失败')
+ db.prepare('INSERT OR IGNORE INTO batch_proof VALUES(?,?,?)').run(space,hash,body)
+ },meta(next){
   log('reminder','reminder',old.reminder,next.reminder)
   const a=old.engineering||{},b=next.engineering||{}
   for(const k of new Set([...Object.keys(a),...Object.keys(b)])){
@@ -43,4 +51,43 @@ function list(db,space,{q='',before=0}={}){
  WHERE space=? AND seq<? AND (?='' OR instr(lower(kind||action||rid||source||actor||stamp||tx||ifnull(prior,'')||ifnull(current,'')),lower(?))>0)
  ORDER BY seq DESC LIMIT 51`).all(space,before||Number.MAX_SAFE_INTEGER,search,search)
 }
-module.exports={init,start,list}
+const digest=v=>createHash('sha256').update(v).digest('hex')
+const cols='stamp,actor,tx,source,kind,rid,action,prior,current'
+function archive(db,state){
+ const logs=db.prepare("SELECT "+cols+" FROM audit WHERE space='deskV1' ORDER BY seq").all()
+ const proofs=db.prepare("SELECT hash,body FROM batch_proof WHERE space='deskV1' ORDER BY hash").all()
+ const data={...JSON.parse(state),auditTrail:{version:1,logs,proofs}}
+ return JSON.stringify({...data,archiveHash:digest(JSON.stringify(data))})
+}
+function inspect(data){
+ if(!('auditTrail' in data)&&!('archiveHash' in data))return
+ const {archiveHash,...body}=data
+ if(archiveHash!==digest(JSON.stringify(body))||data.auditTrail?.version!==1)throw Error('完整备份校验不通过，禁止恢复')
+ const {logs,proofs}=data.auditTrail
+ if(!Array.isArray(logs)||!Array.isArray(proofs))throw Error('审计存档不完整')
+ for(const row of logs){
+  for(const key of cols.split(',')){
+   const value=row[key]
+   if(key==='prior'||key==='current'){
+    if(value!==null&&(typeof value!=='string'||typeof JSON.parse(value)!=='object'))throw Error('日志内容异常')
+   }else if(typeof value!=='string')throw Error('日志字段异常')
+  }
+  if(!row.tx||!Number.isFinite(Date.parse(row.stamp)))throw Error('日志标识异常')
+ }
+ for(const p of proofs)if(digest(p.body)!==p.hash||!Array.isArray(JSON.parse(p.body)))throw Error('历史批次校验失败')
+ return data.auditTrail
+}
+function merge(db,trail){
+ if(!trail)return
+ const old=new Set(db.prepare("SELECT "+cols+" FROM audit WHERE space='deskV1'").all().map(r=>JSON.stringify(Object.values(r))))
+ const put=db.prepare("INSERT INTO audit(space,"+cols+") VALUES('deskV1',?,?,?,?,?,?,?,?,?)")
+ for(const row of trail.logs){
+  const values=cols.split(',').map(k=>row[k])
+  if(!values[3].startsWith('迁入 · '))values[3]='迁入 · '+values[3]
+  const raw=values.slice();raw[3]=raw[3].slice(5)
+  const key=JSON.stringify(values)
+  if(!old.has(key)&&!old.has(JSON.stringify(raw))){put.run(...values);old.add(key)}
+ }
+ for(const p of trail.proofs)db.prepare("INSERT OR IGNORE INTO batch_proof VALUES('deskV1',?,?)").run(p.hash,p.body)
+}
+module.exports={init,start,list,archive,inspect,merge}

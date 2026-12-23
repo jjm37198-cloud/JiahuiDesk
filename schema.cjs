@@ -21,6 +21,7 @@ function sync(db,k,raw,changes){
     const list=item.records
     const hash=require('node:crypto').createHash('sha256').update(JSON.stringify(list)).digest('hex')
     if(!old.has(key)||JSON.parse(old.get(key)).records!==hash){
+     if(old.has(key))changes?.archive(key,JSON.parse(old.get(key)).records)
      db.prepare('DELETE FROM ledger WHERE space=? AND batch=?').run(k,key)
      const ins=db.prepare('INSERT INTO ledger VALUES(?,?,?,?)')
      list.forEach((row,j)=>ins.run(k,key,j,JSON.stringify(row)))
@@ -36,6 +37,7 @@ function sync(db,k,raw,changes){
   }
   for(const key of old.keys()){
    changes?.log(name,key,JSON.parse(old.get(key)),null)
+   if(name==='batches')changes?.archive(key,JSON.parse(old.get(key)).records)
    if(name==='batches')db.prepare('DELETE FROM ledger WHERE space=? AND batch=?').run(k,key)
    db.prepare('DELETE FROM '+table+' WHERE space=? AND rid=?').run(k,key)
   }

@@ -84,7 +84,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='2.0.0-beta.1'){
+ constructor(root,version='2.0.0-beta.3'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -108,9 +108,18 @@ class Store{
   if(!d?.hash)throw Error('未找到文件')
   return {ext:extension(d.filename),bytes:bytesFor(this.db,k,d)}
  }
- exportJSON(){return portable(this.db,'deskV1')}
+ businessJSON(){return portable(this.db,'deskV1')}
+ exportJSON(){return audit.archive(this.db,this.businessJSON())}
+ event(space,operation,details){
+  if(!['deskV1','exampleV1'].includes(space))return
+  audit.start(this.db,space,operation).log('操作记录',operation,null,details)
+ }
  history(space,query){return audit.list(this.db,space,query)}
- set(k,v,source='日常保存'){
+ set(k,v,source='日常保存',restore){
+  try{return this.writeChecked(k,v,source,restore)}
+  catch(err){try{this.event(k,'写入失败',{operation:source,reason:err.message.slice(0,180)})}catch{}throw err}
+ }
+ writeChecked(k,v,source,restore){
   if(!['deskV1','exampleV1','personal'].includes(k)||typeof v!=='string')throw Error('无效数据')
   const db=this.db
   if(k==='personal')return void db.prepare('insert or replace into desk values(?,?)').run(k,v)
@@ -128,7 +137,37 @@ class Store{
     keep.add(d.hash)
    }
    for(const f of old)if(!keep.has(f.hash))db.prepare('DELETE FROM vault WHERE space=? AND hash=?').run(k,f.hash)
-   rows16.sync(db,k,meta,audit.start(db,k,source))
+   const next=JSON.parse(meta),prev=JSON.parse(db.prepare('SELECT v FROM desk WHERE k=?').get(k)?.v||'{}')
+   const previousEng=prev.engineering||{},eng=next.engineering||{}
+   const allocations=new Map((eng.allocations||[]).map(x=>[x.id,x]))
+   if(!restore)for(const x of previousEng.allocations||[]){
+    const y=allocations.get(x.id)
+    if(!y||x.voided&&JSON.stringify(x)!==JSON.stringify(y)||Object.keys(x).some(field=>y[field]!==x[field]))throw Error('请通过撤销核销填写原因，不能直接覆盖或删除核销')
+   }
+   for(const name of ['payments','contracts','cip']){
+    const prior=new Map((previousEng[name]||[]).map(r=>[r.id,r]))
+    for(const r of eng[name]||[]){
+     if(!restore&&JSON.stringify(prior.get(r.id))===JSON.stringify(r))continue
+     if(r.amountAOA==null||r.amountAOA===''){
+      if(name==='payments'&&r.status!=='未付款'&&(!['AOA','CNY','USD','EUR'].includes(r.currency)||r.currency!=='AOA'&&!(r.fxRate>0)))throw Error('付款缺少有效汇率，须人工复核 '+r.id)
+      continue
+     }
+     const rate=r.currency==='AOA'?1:r.fxRate
+     const money=require('./aoa.js').money
+     const amount=money(String(r.amount)),fx=money(String(rate)),value=money(String(r.amountAOA))
+     // money 的定点精度为 10 位。两数相乘后保留到分，再转换回 10 位。
+     const cent=10n**8n,divisor=10n**18n,expected=((amount*fx+divisor/2n)/divisor)*cent
+     if(!['AOA','CNY','USD','EUR'].includes(r.currency)||fx<=0n||amount<0n||r.currency==='AOA'&&r.fxRate!=null&&Number(r.fxRate)!==1||value!==expected)
+      throw Error('原币、汇率与宽扎金额不一致，须人工复核：'+name+' '+r.id)
+    }
+   }
+   if(restore){
+    for(const b of next.batches||[])if(b.aoa)for(const r of b.records)require('./aoa.js').verify(r,b.kind===1?1:0)
+    audit.merge(db,restore.trail)
+   }
+   const journal=audit.start(db,k,source)
+   if(restore)journal.log('恢复依据',restore.file,null,{file:restore.file,hash:restore.hash,reason:restore.reason,oldCount:previousEng.allocations?.length||0,newCount:allocations.size,history:!!restore.trail})
+   rows16.sync(db,k,meta,journal)
    db.exec('COMMIT')
   }catch(e){rows16.rollback(db,e)}
  }
@@ -199,7 +238,7 @@ class Store{
   validate({data:[],draft})
   if(!this.db.prepare("update desk set v=json_set(v,'$.draft',json(?)) where k=?").run(JSON.stringify(draft),k).changes)throw Error('找不到工作空间')
  }
- recover(name){
+ backupData(name){
  if(!this.list().some(r=>r.name===name))throw Error('找不到备份')
  const snap=name.endsWith('.snap')
  const src=path.join(this.dir,snap?require('node:crypto').randomUUID()+'.tmp':name)
@@ -208,8 +247,27 @@ class Store{
   if(snap)this.snaps.restore(name,src)
   db=new DatabaseSync(src,{readOnly:true});check(db);value=portable(db,'deskV1')
  }finally{db?.close();if(snap)fs.rmSync(src,{force:true})}
- this.replace(value,"备份恢复")
+ return value
  }
- replace(value,source='完整导入'){decodeCollection(value);this.copy('before');this.set('deskV1',value,source)}
+ recover(name,reason){
+ this.replace(this.backupData(name),"备份恢复",name,reason)
+ }
+ preview(value){
+ const input=JSON.parse(value)
+ audit.inspect(input);decodeCollection(value)
+ const summarize=e=>{
+  const totals=new Map()
+  for(const a of e?.allocations||[])if(!a.voided)totals.set(a.currency,(totals.get(a.currency)||0n)+BigInt(a.cents))
+  return (e?.payables?.length||0)+' 笔应付，'+(e?.allocations||[]).filter(a=>!a.voided).length+' 笔有效核销 · '+([...totals].map(([c,n])=>c+' '+require('./aoa.js').fmt(n*100000000n)).join(' / ')||'无核销')
+ }
+ return {hash:hashFile(value),before:summarize(JSON.parse(this.get('deskV1')).engineering),after:summarize(input.engineering),logs:input.auditTrail?.logs?.length||0}
+
+ }
+ replace(value,source='完整导入',file='JSON',reason='手动恢复'){
+ let trail
+ try{trail=audit.inspect(JSON.parse(value));decodeCollection(value);this.copy('before')}
+ catch(e){try{this.event('deskV1','恢复失败',{file,reason:e.message.slice(0,150)})}catch{}throw e}
+ this.set('deskV1',value,source,{trail,file,reason,hash:hashFile(value)})
+ }
 }
 module.exports=Store

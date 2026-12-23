@@ -21,7 +21,7 @@ try{
  s=new Store(root)
  const seed=JSON.stringify({data:[task]})
  s.set(key,seed)
- const initial=s.exportJSON()
+ const initial=s.businessJSON()
  for(const phase of ['during','after']){
   s.db.close();s=null
   const result=require('node:child_process').spawnSync(process.execPath,[__filename,'--crash',root,phase],{timeout:30000})
@@ -31,7 +31,7 @@ try{
   else assert.equal(result.signal,'SIGKILL',String(result.stderr))
   s=new Store(root)
   assert.equal(s.db.prepare('PRAGMA integrity_check').get().integrity_check,'ok')
-  if(phase==='during')assert(s.exportJSON()===initial)
+  if(phase==='during')assert(s.businessJSON()===initial)
   else assert(JSON.stringify(JSON.parse(s.get(key)).data)===JSON.stringify(JSON.parse(large).data))
   console.log('PASS forced termination',phase)
  }
@@ -54,7 +54,7 @@ try{
   assert.equal(s.list().length,4)
   assert.equal(s.health(),4)
  }finally{fs.statfsSync=stat;fs.writeFileSync=write}
- s.recover(first);assert(s.exportJSON()===initial)
+ s.recover(first);assert(s.businessJSON()===initial)
  console.log('PASS low space and failed snapshot')
  s.db.close();s=new Store(path.join(root,'full'))
  s.set(key,seed)
@@ -63,7 +63,7 @@ try{
  let error
  try{s.set(key,large)}catch(e){error=e}
  assert(error)
- assert(s.exportJSON()===initial)
+ assert(s.businessJSON()===initial)
  assert(!s.db.isTransaction)
  s.db.exec('PRAGMA max_page_count=100000')
  s.set(key,large);assert.equal(JSON.parse(s.get(key)).data.length,1500)
