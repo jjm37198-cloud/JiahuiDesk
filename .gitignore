@@ -1,0 +1,10 @@
+node_modules/
+release/
+*.sqlite*
+*.db*
+*.xlsx
+*.csv
+*.zip
+.env*
+.DS_Store
+backups/
