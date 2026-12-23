@@ -1,12 +1,12 @@
 {
   "name": "jm-accounting-desk",
-  "version": "1.7.0-beta.1",
+  "version": "1.7.1-beta.1",
   "private": true,
   "description": "佳慧个人工作台",
   "author": "JM",
   "main": "main.cjs",
   "scripts": {
-    "test": "node tests.cjs && node workbook-tests.cjs && node tools-tests.cjs && node deadline-tests.cjs && node storage-tests.cjs && node aoa-tests.cjs && node fusion-tests.cjs",
+    "test": "node tests.cjs && node workbook-tests.cjs && node tools-tests.cjs && node deadline-tests.cjs && node storage-tests.cjs && node aoa-tests.cjs && node fusion-tests.cjs && node quality-tests.cjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },

@@ -15,6 +15,7 @@ try{
  verify();assert(!JSON.parse(db.get('exampleV1')).engineering)
  db.set(key,old);db.replace(json);verify()
  db.set(key,old);db.recover(backup);verify()
+ assert.throws(()=>db.replace(JSON.stringify({...record,engineering:{...engineering,projects:[{id:'1'},{id:'1'}]}})));verify()
  assert.throws(()=>db.set(key,JSON.stringify({...record,engineering:{}})));verify()
  console.log('PASS engineering DB upgrade, isolated spaces, draft, restart, backup, JSON, invalid input')
 }finally{db.db.close();fs.rmSync(d,{recursive:true,force:true})}

@@ -1,0 +1,61 @@
+const vm=require('vm'),fs=require('fs'),assert=require('assert')
+function mock(){
+const els={},get=k=>els[k]??={value:'',innerHTML:'',style:{},appendChild(){},setAttribute(){},replaceChildren(f){this.child=f},classList:{add(){},remove(){},toggle(){}},showModal(){this.open=true},close(){},addEventListener(){},querySelectorAll:()=>[],querySelector:get}
+const ctx=vm.createContext({queueMicrotask,scrollTo(){},innerWidth:1280,crypto,console,alert:console.log,confirm:()=>true,Blob,TextEncoder,TextDecoder,atob,btoa,URL,document:{getElementById:get,createElement:get,querySelector:get,querySelectorAll:()=>[],body:get('body'),addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){},addEventListener(){},FormData:class extends Map{constructor(){super()}}})
+ctx.window=ctx.self=ctx;ctx.run=s=>vm.runInContext(s,ctx);ctx.get=get;return ctx}
+const outer=mock()
+function runHtml(ctx,s){for(const m of s.matchAll(/<script>([\s\S]*?)<\/script>/g))ctx.run(m[1])}
+for(let demo of [true,false]){
+ const A=mock(),E=mock(),events=[],listeners=new Map()
+ A.desk=(op,k,v)=>op==='read'?(k==='personal'?(demo?'0':'1'):null):op==='info'?{items:[]}:null
+ for(let c of [A,E])c.addEventListener=(k,f)=>{if(k==='message')listeners.set(c,f)}
+ E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
+ E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
+ const run=()=>{while(events.length)events.shift()()}
+ for(const f of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js'])A.run(fs.readFileSync(f,'utf8'))
+ A.get('engineering').child.contentWindow=E
+ runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
+ console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)
+ for(let k of 'dashboard projects documents progress payments payables cip transfer assets assetChanges suppliers projectSuppliers contracts data risk home'.split(' ')){A.jump(k);run()}
+ if(demo){A.assign(0);A.get('editor').onsubmit({preventDefault(){}});A.jump('risk');assert(A.get('fh').innerHTML.includes('查看待办'))}
+if(!demo){
+ E.assert=assert
+ E.run(`
+ const common={supplierId:'s',projectId:'p',currency:'USD'}
+ DB.projects=[{id:'p',name:'Project'}];DB.suppliers=[{id:'s',name:'Vendor'}]
+ DB.contracts=['A','B'].map(id=>({...common,id,name:id,contractNo:'HT-'+id}))
+ const bill={...common,id:'v',amount:100,contractId:'A'}
+ const payment={...common,id:'x',payee:'Vendor',amount:100,contractId:'B',status:'已付清',fxRate:920,bookAmount:92000,amountAOA:92000}
+ DB.payables=[bill];DB.payments=[payment]
+ const before=JSON.stringify(DB)
+ assert.equal(payableCompareRows().length,2)
+ assert(!payableCompareRows().some(r=>r.level==='ok'))
+ assert.equal(historyQA().filter(r=>r[0].includes('旧口径合计')).length,2)
+ assert.equal(historyQA().filter(r=>r[0].includes('误报')).length,1)
+ assert.equal(JSON.stringify(DB),before)
+ assert(!viewDashboard().includes('账面确认金额大于实付金额'))
+ payment.bookAmount++;assert(viewDashboard().includes('账面确认金额大于实付金额'))
+ payment.contractId='A'
+ assert.equal(payableCompareRows()[0].status,'金额相符')
+ payment.status='未付款';assert.equal(payableCompareRows()[0].paid,0);assert.equal(paidBase(payment),0)
+ payment.status='部分付款';payment.amount=40;assert.equal(payableCompareRows()[0].diff,60)
+ payment.contractId=bill.contractId='';assert(payableCompareRows().every(r=>r.status==='待匹配'))
+ assert(!viewPayables().includes('编辑应付'))
+ payment.currency='EUR';assert.equal(payableCompareRows().length,2)
+ assert(badRow('payments',{currency:'USD',fxRate:0,amount:2}))
+ DB.payables=[];DB.payments=[]
+ IMPORT={entKey:'payables',map:{supplierId:0,projectId:1,contractId:2,currency:3,amount:4,confirmDate:5},rows:[['Vendor','Project','HT-A','USD',100,'2026-10-01']],autoCreate:true}
+ commitImport();assert.equal(DB.payables.length,1);assert.equal(DB.payables[0].contractId,'A')
+ const snap=JSON.stringify(DB)
+ IMPORT.rows.unshift(['Other','Project','HT-B','USD',200,'2026-10-01'])
+ commitImport();assert.equal(JSON.stringify(DB),snap)
+ DB.assets=[{id:'01',cardNo:'01',originalValue:100,accumulatedDepreciation:20}]
+ DB.assetChanges=[{id:'c',changeType:'卡片拆分',cardNo:'01',newCardNo:'02',afterValue:150}]
+ applyAssetChange('c');assert.equal(DB.assets.length,1);assert.equal(DB.assets[0].originalValue,100)
+ DB.assetChanges[0].afterValue=40;applyAssetChange('c');applyAssetChange('c')
+ assert.equal(DB.assets.length,2);assert.equal(DB.assets[0].originalValue,60);assert.equal(DB.assets[0].accumulatedDepreciation,12);assert.equal(DB.assets[1].accumulatedDepreciation,8)
+ assert.equal(DB.assets[1].originalValue,40)
+ `)
+}
+}
+console.log('PASS contract isolation, currency, status, duplicate batch rollback, split and depreciation')

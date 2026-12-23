@@ -45,6 +45,10 @@ function engineeringPart(engineering){
  if(engineering==null)return {}
  for(const field of ['projects','suppliers','projectSuppliers','contracts','documents','progress','payments','payables','cip','transfers','assets','assetChanges']){
  const list=engineering[field]
+ if(Array.isArray(list)){
+ const ids=list.map(x=>x?.id).filter(Boolean)
+ if(new Set(ids).size!==ids.length)throw Error('重复的工程记录编号 '+field)
+ }
  if(!Array.isArray(list)||list.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('工程数据格式不正确 '+field)
  }
  return {engineering}
@@ -78,7 +82,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='1.7.0-beta.1'){
+ constructor(root,version='1.7.1-beta.1'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)

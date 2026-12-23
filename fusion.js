@@ -4,7 +4,7 @@ const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人�
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 1.7.0 β1</small>'
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 1.7.1 β1</small>'
 function mark(k){
  active=String(k)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+active))
@@ -50,7 +50,7 @@ addEventListener('message',event=>{
  if(m.action==='start')return frame.contentWindow.postMessage({action:'init',db:engineering,demo,smoke:desk('testing')},'*')
  if(m.action==='route'){if(!box.hidden&&Object.hasOwn(names,m.view)&&(!pending||m.view===pending.view)){mark(m.view);pending=null}return}
  if(m.action==='commit'){
-  if(!demo&&engineering&&['projects','payments','assets','progress','contracts','payables','documents'].some(k=>engineering[k]?.length>m.db[k]?.length)){
+  if(!demo&&engineering&&(m.protect||['cip','transfers','assetChanges','suppliers','projectSuppliers','projects','payments','assets','progress','contracts','payables','documents'].some(k=>engineering[k]?.length>m.db[k]?.length))){
    try{desk('op16')}catch(err){alert('操作前备份失败，已回退。'+err.message);fusionLoad();jump('home');return}
   }
   engineering=m.db
@@ -77,7 +77,7 @@ function summary(k){
  home.innerHTML='<div class=line><b><h1>'+(risk?'异常检查中心':'佳慧，今天先处理什么？')+'</h1></b><span>'+now.toLocaleDateString('zh-CN',{dateStyle:'full'})+'</span></div><div class=muted>'+(risk?'全部工程 · 跟进完成后仍保留未消除的业务异常。':'工作与工程全局汇总 · 数据保存在本机。')+'</div><div class=grid>'+
  metric('未完成事项',open.length,late.length+' 项已逾期','0','#2563eb')+metric('工程形象进度',sum.a+'%',projects+' 个项目档案','progress','#00998a')+metric('账面确认进度',sum.b+'%',pending+' 条进度待确认','progress','#7450db')+metric('需核查异常',issues.length,issues.filter(x=>x.view==='payables').length+' 组应付风险','risk','#e38b23')+'</div>'+
  (risk?'':'<div class=split><article><div class=line><b><h3>近期工作</h3></b><button class=link onclick="jump(0)">全部事项 →</button></div>'+ (open.slice(0,4).map(t=>'<div class=entry><div>'+esc(t.title)+'<small>'+esc(t.module)+' · '+esc(t.owner)+'</small></div><span class="'+(late.includes(t)?'flag':'')+'">'+esc(t.due||'未排期')+'</span><button onclick="task('+t.i+')">办理</button></div>').join('')||'暂无待办')+'</article><article><div class=line><b><h3>工程与账面</h3></b><button class=link onclick="jump(\'progress\',\'\')">进度监控 →</button></div><p class=muted>各工作项最新累计 · 按计划不含税宽扎加权，含待确认</p>'+bar('形象进度',sum.a,'#089b8d')+bar('账面进度',sum.b,'#7555de')+'<hr><div class=line><button onclick="jump(\'ao\')">安哥拉双表核对</button><button onclick="jump(\'payables\',\'\')">供应商应付比对</button></div></article></div>')+
- '<article><div class=line><b><h3>工程与付款异常</h3></b>'+(risk?'<select id="kind" onchange="changeRisk(this.value);summary(\'risk\')"><option value=all>全部异常</option><option value=progress>进度偏差</option><option value=payables>付款风险</option></select>':'<button class=link onclick="jump(\'risk\')">查看全部 →</button>')+'</div><p class=muted>形象与账面相差至少 10 个百分点，或超付、长期预付。按最早付款日期提示，实际账龄需复核。</p>'+
+ '<article><div class=line><b><h3>工程、资产与付款异常</h3></b>'+(risk?'<select id="kind" onchange="changeRisk(this.value);summary(\'risk\')"><option value=all>全部异常</option><option value=assets>资产异常</option><option value=progress>进度偏差</option><option value=payables>付款风险</option></select>':'<button class=link onclick="jump(\'risk\')">查看全部 →</button>')+'</div><p class=muted>形象与账面相差至少 10 个百分点，或超付、长期预付。按最早付款日期提示，实际账龄需复核。</p>'+
  (issues.map((v,i)=>{
  if(risk&&filter!=='all'&&v.view!==filter||!risk&&i>=3)return ''
  let t=open.find(x=>x.fusionId===v.key),done=tasks.some(x=>x.done&&x.fusionId===v.key)
