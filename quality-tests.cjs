@@ -7,7 +7,7 @@ const outer=mock()
 function runHtml(ctx,s){for(const m of s.matchAll(/<script>([\s\S]*?)<\/script>/g))ctx.run(m[1])}
 for(let demo of [true,false]){
  const A=mock(),E=mock(),events=[],listeners=new Map()
- A.desk=(op,k,v)=>op==='read'?(k==='personal'?(demo?'0':'1'):null):op==='info'?{items:[]}:null
+ A.desk=(op,k,v)=>op==='read'?(k==='personal'?(demo?'0':'1'):null):op==='info'?{items:[]}:op==='safety'?{stats:{db:1,auto:1,full:1,free:100},rows:30,remind:true,problem:'备份测试告警'}:null
  for(let c of [A,E])c.addEventListener=(k,f)=>{if(k==='message')listeners.set(c,f)}
  E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
  E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
@@ -16,6 +16,19 @@ for(let demo of [true,false]){
  A.get('engineering').child.contentWindow=E
  runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
  console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)
+ if(!demo){
+  const home=()=>A.get('fh').innerHTML
+  assert(home().includes('导出 JSON')&&home().includes('备份测试告警')&&home().includes('新增已达 30 条'))
+  A.run(`data=[{title:'测试逾期',id:'1',due:day(-1),owner:'我',module:'审核'},{title:'测试今日',id:'2',due:day(),owner:'我',module:'审核'},{title:'已办测试',id:'3',due:day(),status:'已完成'}]
+  engineering={projects:[],suppliers:[],contracts:[{id:'c',endDate:day(30),status:'履行中'}],payments:[{id:'p',amount:12,status:'已付清',invoiceStatus:'未开票',payDate:day(-30)}],payables:[{id:'b',amount:12,dueDate:day(7)}],progress:[]};jump('home')`)
+  assert(home().includes('合同到期核查')&&home().includes('应付到期核查')&&home().includes('核查发票'))
+  assert(home().includes('测试今日')&&!home().includes('已办测试'))
+  A.deskTab(1);assert(home().includes('逾期 1'))
+  A.deskTab(4);assert(home().includes('待核销 1'))
+  A.run("engineering.allocations=[{paymentId:'p',billId:'b',cents:1200}];jump('home')")
+  assert(!home().includes('应付到期核查')&&home().includes('待核销 0'))
+  A.run('engineering=undefined;data=[]')
+ }
  A.jump('audit');assert(A.get('fh').innerHTML.includes('导出筛选日志'))
  for(let k of 'dashboard projects documents progress payments payables cip transfer assets assetChanges suppliers projectSuppliers contracts data risk home'.split(' ')){A.jump(k);run()}
  if(demo){A.assign(0);A.get('editor').onsubmit({preventDefault(){}});A.jump('risk');assert(A.get('fh').innerHTML.includes('查看待办'))}

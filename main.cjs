@@ -12,7 +12,28 @@ app.whenReady().then(async()=>{
  const root=smoke?app.getPath('userData'):path.join(process.env.LOCALAPPDATA||app.getPath('userData'),'JMAccountingDesk')
  const fromBeta=require('node:fs').existsSync(path.join(root+'-Trial16','accounting.sqlite'))
  store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial17',fromBeta?root+'-Trial16':root,()=>dialog.showMessageBoxSync({message:fromBeta?'复制 Beta 2 试用库到独立融合库？':'复制正式版数据到独立融合库？',detail:'仅复制本机数据库和其中的附件。正式库不变，试用期间的修改不会同步回去。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
- function tick(){try{store.tick();problem=''}catch(e){problem=e.message}}
+ const safety=new (require('./safety.cjs'))(store)
+ try{if(!safety.state.first)safety.patch({first:Date.now()})}catch(e){safety.state.error=e.message}
+ function tick(){
+  try{store.tick();problem=''}catch(e){problem=e.message}
+  try{safety.tick()}catch(e){problem+=' '+e.message}
+ }
+ function exportLocal(){
+  const target=dialog.showSaveDialogSync(win,{title:'导出个人库 · 请选择新的文件名',defaultPath:'佳慧备份-'+Date.now()+'.json',filters:[{name:'JSON',extensions:['json']}]})
+  return safety.exportTo(target)
+ }
+ function secondFolder(){
+  const dirs=dialog.showOpenDialogSync(win,{title:'选择本机其他磁盘或移动硬盘，请勿选择云盘',properties:['openDirectory']})
+  if(dirs?.length)safety.configure(dirs[0])
+ }
+ function manual(){
+  try{store.copy('manual');safety.patch({manualError:''})}
+  catch(e){safety.patch({manualError:'手动备份失败 · '+e.message});throw e}
+ }
+ function safetyInfo(){
+  const latest=store.list().find(r=>['hour','day','week','month'].includes(r.type))
+  return {...safety.info(),stats:store.stats(),auto:latest?.time,problem:[problem,safety.state.manualError,safety.state.problem].filter(Boolean).join(' · ')}
+ }
  tick();setInterval(tick,60000);powerMonitor.on('resume',tick)
  win=new BrowserWindow({width:1380,height:900,minWidth:860,minHeight:620,show:!smoke,autoHideMenuBar:true,webPreferences:{backgroundThrottling:false,preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}})
  win.webContents.on('will-navigate',e=>e.preventDefault())
@@ -41,7 +62,7 @@ app.whenReady().then(async()=>{
  ipcMain.on('desk',(e,op,k,v,source)=>{
  try{
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
- const ops={history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem}),manual:()=>store.copy('manual'),restore:()=>store.recover(k),import:()=>store.replace(k),folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
+ const ops={safety:safetyInfo,exportLocal,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:()=>store.recover(k),import:()=>store.replace(k),folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
  if(!Object.hasOwn(ops,op))throw Error('无效操作')
  e.returnValue={value:ops[op]()}
  }catch(err){e.returnValue={error:err.message}}

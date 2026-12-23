@@ -1589,7 +1589,7 @@ function backup(){
  $('app').innerHTML+='<div id=storage16 class="panel section14"></div>';storagePanel()
  $('manual').onclick=()=>{try{desk('manual');refresh();storagePanel()}catch(e){alert('备份失败：'+e.message)}}
  $('folder').onclick=()=>desk('folder')
- $('exportJson').onclick=()=>{try{download(desk('exportJSON'),'json')}catch(e){alert('导出失败。'+e.message)}}
+ $('exportJson').onclick=()=>{try{if(desk('exportLocal'))alert('个人库 JSON 已写入并校验');refresh()}catch(e){alert('导出失败。'+e.message)}}
  $('importJson').onclick=()=>$('file').click()
  $('file').onchange=async e=>{
  try{

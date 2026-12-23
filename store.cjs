@@ -84,7 +84,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='1.9.1-beta.1'){
+ constructor(root,version='2.0.0-beta.1'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)

@@ -594,6 +594,7 @@ const ENTITIES = {
       {k:'amountAOA',l:'折合宽扎金额',t:'number',num:true,list:true,calc:'contractAOA'},
       {k:'amountNet',l:'不含税金额(原币)',t:'number',num:true,list:true,readonly:true,hint:'含税金额÷(1+税率)，自动折算'},
       {k:'amountNetAOA',l:'不含税折宽扎',t:'number',num:true,readonly:true,hint:'不含税金额×汇率，自动折算'},
+      {k:'endDate',l:'合同到期日',t:'date'},
       {k:'signDate',l:'签订日期',t:'date'},
       {k:'status',l:'状态',t:'select',o:CONTRACT_STATUS,list:true,tag:'contract'},
       {k:'note',l:'备注',t:'textarea',full:true}
@@ -2753,7 +2754,7 @@ const FIELD_ALIASES={
     taxRate:['税率','税率(%)','增值税率'],
     amount:['合同金额','原币金额','金额','签约金额','合同额'],
     fxRate:['合同汇率','折算汇率','汇率'],amountAOA:['折合宽扎金额','宽扎金额','本位币金额'],
-    signDate:['签订日期','签约日期','签署日期','日期'],status:['状态','合同状态','履约状态'],note:['备注','说明']},
+    endDate:['合同到期日','合同到期日期'],signDate:['签订日期','签约日期','签署日期','日期'],status:['状态','合同状态','履约状态'],note:['备注','说明']},
   documents:{title:['资料名称','文档名称','标题','文件名称','name'],category:['资料类别','类别','分类','类型'],
     projectId:['所属项目','项目','项目名称'],docNo:['文档编号','编号','文件编号'],docDate:['资料日期','日期','归档日期','形成日期'],
     party:['相关单位','单位','形成单位','来源单位'],amount:['涉及金额','金额'],note:['备注','说明']},
@@ -3571,9 +3572,9 @@ const saved=initial;DB=saved|| (example?seedDB():blankDB());if(!saved&&example)O
 }
 window.api={open(v,p){if(p!==undefined)Object.assign(FILTER,{project:p,month:'',category:'',search:'',status:'',currency:''});renderView(v)},info(){
 const rows=latestProgressRows(DB.progress),sum=weighted(rows,DB.progress),issues=[]
-for(const a of DB.assets)if(badRow('assets',a,a.id))issues.push({key:'asset'+a.id,project:'固定资产',pid:'',view:'assets',title:'资产原值或折旧异常 · '+a.cardNo,note:'核对原值、累计折旧和卡片号，不自动改账',value:'待复核'})
+for(const a of DB.assets)if(badRow('assets',a,a.id))issues.push({key:'asset'+a.id,record:a.id,project:'固定资产',pid:'',view:'assets',title:'资产原值或折旧异常 · '+a.cardNo,note:'核对原值、累计折旧和卡片号，不自动改账',value:'待复核'})
 for(const r of rows){const s=progressStats(r,DB.progress),d=s.actualPercent-s.bookPercent
-if(Math.abs(d)>=10)issues.push({key:'g'+r.id,project:projName(r.projectId),pid:r.projectId,view:'progress',title:'核查进度偏差 · '+(r.taskName||r.stage),note:'形象 '+s.actualPercent+'%　账面 '+s.bookPercent+'%',value:Math.abs(d).toFixed(2)+' 个百分点'})}
+if(Math.abs(d)>=10)issues.push({key:'g'+r.id,record:r.id,project:projName(r.projectId),pid:r.projectId,view:'progress',title:'核查进度偏差 · '+(r.taskName||r.stage),note:'形象 '+s.actualPercent+'%　账面 '+s.bookPercent+'%',value:Math.abs(d).toFixed(2)+' 个百分点'})}
 for(const r of payableCompareRows().filter(x=>x.level==='danger'))issues.push({key:'p'+r.key,project:projName(r.projectId),pid:r.projectId,view:'payables',title:'核查'+r.status+' · '+suppName(r.supplierId),note:r.contract+" · "+r.tip,value:r.currency+' '+fmtNum(Math.abs(r.diff))})
 return {sum,issues,projects:DB.projects.length,pending:DB.progress.filter(x=>x.confirmStatus!=='已确认').length}
 }}
@@ -3583,7 +3584,13 @@ addEventListener('message',ev=>{
  const m=ev.data
  if(m.action==='init'&&!initialized){
  initialized=true;allowProbe=m.smoke;exampleSpace=m.demo;boot(m.db,m.demo);parent.postMessage({action:'ready',info:window.api.info()},'*')
- }else if(m.action==='view'&&initialized&&Object.hasOwn(VIEW_FN,m.view))window.api.open(m.view,m.pid)
+ }else if(m.action==='view'&&initialized&&Object.hasOwn(VIEW_FN,m.view)){
+ window.api.open(m.view,m.pid)
+ if(m.record&&DB[m.view]?.some(r=>r.id===m.record)){
+  if(m.view==='payments')openPaymentDetail(m.record)
+  else if(['contracts','payables','progress','assets'].includes(m.view))openEntityForm(m.view,m.record)
+ }
+ }
  else if(m.action==='probe'&&allowProbe&&initialized&&DB.projects.length===0){
  DB.projects.push({id:'check',name:'融合自检',status:'在建'});saveState()
  }
