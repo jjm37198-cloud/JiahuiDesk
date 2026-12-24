@@ -5,7 +5,7 @@ try{
  const key='deskV1',old=db.get(key)
  db.db.close();db=new Store(d)
  assert.equal(db.get(key),old)
- const engineering={projects:[{id:'A',name:'工程甲'}],suppliers:[],projectSuppliers:[],contracts:[],documents:[{id:'D',name:'模拟'}],progress:[{month:'2026-11'}],payments:[],payables:[],cip:[],transfers:[],assets:[],assetChanges:[]}
+ const engineering={projects:[{id:'A',name:'工程甲'}],suppliers:[],projectSuppliers:[],contracts:[],documents:[{id:'D',name:'模拟'}],progress:[{id:'g',projectId:'A',month:'2026-11'}],payments:[],payables:[],cip:[],transfers:[],assets:[],assetChanges:[]}
  const record={...JSON.parse(old),engineering}
  db.set(key,JSON.stringify(record));db.draftOnly(key,null)
  db.set('exampleV1',old)

@@ -3,7 +3,7 @@ const Store=require('./store.cjs'),trial=require('./trial.cjs'),{DatabaseSync}=r
 const base=fs.mkdtempSync(path.join(os.tmpdir(),'jh16-')),old=path.join(base,'old'),dest=path.join(base,'trial'),key='deskV1'
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex')
 const raw=crypto.randomBytes(1200000),hash=digest(raw)
-const rows=Array.from({length:16843},(_,i)=>({period:'2026-11',code:'2202',line:String(i),voucher:'V'+i,credit:'10.20'}))
+const rows=Array.from({length:16843},(_,i)=>({period:'2026-11',code:'2202',line:String(i),voucher:'V'+Math.min(5613,Math.floor(i/3)),...(i===16842?{credit:'0.01'}:i%3===0?{debit:i===16839?'20.41':'20.40'}:{credit:'10.20'})}))
 const v={data:[{id:'1',title:'检查',owner:'我',priority:'高',status:'进行中',module:'台账核对'}],batches:[{id:'b',kind:1,date:'2026-11-30',time:'09:00',sheet:'明细',name:'样本',count:rows.length,records:rows}],docs:[{id:'f',filename:'测试.pdf',title:'文档',hash,size:raw.length,updated:'2026-11-30',category:'合同',tags:'',note:'',link:'',star:true}]}
 let store
 try{

@@ -1,3 +1,19 @@
+const Finance=require('./finance.js')
+function verifyVouchers(batches){
+ const sums=new Map(),ids=new Set()
+ for(const b of batches||[])if(!b.aoa&&b.kind===1)for(const r of b.records){
+  if(!r.voucher)continue
+  const key=JSON.stringify([r.company||'',r.period,r.voucher,r.currency||'CNY'].map(x=>x.trim().normalize('NFKC').toLowerCase()))
+  const id=JSON.stringify([key,r.line])
+  if(!r.line||ids.has(id))throw Error('凭证行号缺失或重复 '+r.voucher)
+  ids.add(id)
+  const signed=x=>String(x||0).startsWith('-')?-Finance.fixed(x.slice(1)):Finance.fixed(x||0)
+  const d=signed(r.debit),c=signed(r.credit)
+  if(!!d===!!c)throw Error('凭证借贷方向异常 '+r.voucher)
+  sums.set(key,(sums.get(key)||0n)+d-c)
+ }
+ for(const [k,n] of sums)if(n)throw Error('凭证借贷不平 '+k)
+}
 const audit=require('./audit.cjs')
 const {Snapshots,free}=require('./snapshots.cjs')
 const rows16=require('./schema.cjs')
@@ -84,7 +100,7 @@ function check(db){
  return rows
 }
 class Store{
- constructor(root,version='2.0.0-beta.3'){
+ constructor(root,version='2.0.0-beta.4'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -132,7 +148,7 @@ class Store{
    for(const d of docs)if(d.hash){
     if(!keep.has(d.hash)){
      if(blobs.has(d.hash))db.prepare('INSERT OR REPLACE INTO vault VALUES(?,?,?)').run(k,d.hash,blobs.get(d.hash))
-     else if(!old.some(f=>f.hash===d.hash&&f.size===d.size))throw Error('归档文件缺失，请使用完整备份')
+     else if(!old.some(f=>f.hash===d.hash&&f.size===d.size))throw Error('归档文件缺失，请使用完整备份：'+d.filename)
     }
     keep.add(d.hash)
    }
@@ -144,23 +160,8 @@ class Store{
     const y=allocations.get(x.id)
     if(!y||x.voided&&JSON.stringify(x)!==JSON.stringify(y)||Object.keys(x).some(field=>y[field]!==x[field]))throw Error('请通过撤销核销填写原因，不能直接覆盖或删除核销')
    }
-   for(const name of ['payments','contracts','cip']){
-    const prior=new Map((previousEng[name]||[]).map(r=>[r.id,r]))
-    for(const r of eng[name]||[]){
-     if(!restore&&JSON.stringify(prior.get(r.id))===JSON.stringify(r))continue
-     if(r.amountAOA==null||r.amountAOA===''){
-      if(name==='payments'&&r.status!=='未付款'&&(!['AOA','CNY','USD','EUR'].includes(r.currency)||r.currency!=='AOA'&&!(r.fxRate>0)))throw Error('付款缺少有效汇率，须人工复核 '+r.id)
-      continue
-     }
-     const rate=r.currency==='AOA'?1:r.fxRate
-     const money=require('./aoa.js').money
-     const amount=money(String(r.amount)),fx=money(String(rate)),value=money(String(r.amountAOA))
-     // money 的定点精度为 10 位。两数相乘后保留到分，再转换回 10 位。
-     const cent=10n**8n,divisor=10n**18n,expected=((amount*fx+divisor/2n)/divisor)*cent
-     if(!['AOA','CNY','USD','EUR'].includes(r.currency)||fx<=0n||amount<0n||r.currency==='AOA'&&r.fxRate!=null&&Number(r.fxRate)!==1||value!==expected)
-      throw Error('原币、汇率与宽扎金额不一致，须人工复核：'+name+' '+r.id)
-    }
-   }
+   if(restore||JSON.stringify(eng)!==JSON.stringify(previousEng))Finance.check(eng,restore?{}:previousEng)
+   verifyVouchers(next.batches)
    if(restore){
     for(const b of next.batches||[])if(b.aoa)for(const r of b.records)require('./aoa.js').verify(r,b.kind===1?1:0)
     audit.merge(db,restore.trail)
@@ -254,7 +255,14 @@ class Store{
  }
  preview(value){
  const input=JSON.parse(value)
- audit.inspect(input);decodeCollection(value)
+ audit.inspect(input)
+ const {docs,blobs}=decodeCollection(value)
+ Finance.check(input.engineering||{})
+ verifyVouchers(input.batches)
+ for(const b of input.batches||[])if(b.aoa)for(const r of b.records)require('./aoa.js').verify(r,b.kind===1?1:0)
+ for(const d of docs)if(d.hash&&!blobs.has(d.hash)){
+  try{bytesFor(this.db,'deskV1',d)}catch{throw Error('归档附件缺失或损坏：'+d.filename)}
+ }
  const summarize=e=>{
   const totals=new Map()
   for(const a of e?.allocations||[])if(!a.voided)totals.set(a.currency,(totals.get(a.currency)||0n)+BigInt(a.cents))
@@ -265,7 +273,7 @@ class Store{
  }
  replace(value,source='完整导入',file='JSON',reason='手动恢复'){
  let trail
- try{trail=audit.inspect(JSON.parse(value));decodeCollection(value);this.copy('before')}
+ try{this.preview(value);trail=audit.inspect(JSON.parse(value));this.copy('before')}
  catch(e){try{this.event('deskV1','恢复失败',{file,reason:e.message.slice(0,150)})}catch{}throw e}
  this.set('deskV1',value,source,{trail,file,reason,hash:hashFile(value)})
  }

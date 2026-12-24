@@ -1,12 +1,13 @@
 {
   "name": "jm-accounting-desk",
-  "version": "2.0.0-beta.3",
+  "version": "2.0.0-beta.4",
   "private": true,
   "description": "佳慧个人工作台",
   "author": "JM",
   "main": "main.cjs",
   "scripts": {
-    "test": "node tests.cjs && node workbook-tests.cjs && node tools-tests.cjs && node deadline-tests.cjs && node storage-tests.cjs && node aoa-tests.cjs && node fusion-tests.cjs && node quality-tests.cjs && node resilience-tests.cjs && node period-tests.cjs && node transfer-tests.cjs && node p0-tests.cjs && node safety-tests.cjs && node ap-tests.cjs && node controls-tests.cjs",
+    "test": "node tests.cjs && node workbook-tests.cjs && node tools-tests.cjs && node deadline-tests.cjs && node storage-tests.cjs && node aoa-tests.cjs && node fusion-tests.cjs && node quality-tests.cjs && node resilience-tests.cjs && node period-tests.cjs && node transfer-tests.cjs && node p0-tests.cjs && node safety-tests.cjs && node ap-tests.cjs && node controls-tests.cjs && node beta4-tests.cjs",
+    "test:pressure": "node pressure-tests.cjs",
     "test:long": "node longevity-tests.cjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
@@ -22,6 +23,7 @@
       "output": "release"
     },
     "files": [
+      "finance.js",
       "workbook.js",
       "vendor/**/*",
       "index.html",

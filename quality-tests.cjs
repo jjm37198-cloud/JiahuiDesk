@@ -158,6 +158,23 @@ if(!demo){
  DB.assetChanges[0].afterValue=40;applyAssetChange('c');applyAssetChange('c')
  assert.equal(DB.assets.length,2);assert.equal(DB.assets[0].originalValue,60);assert.equal(DB.assets[0].accumulatedDepreciation,12);assert.equal(DB.assets[1].accumulatedDepreciation,8)
  assert.equal(DB.assets[1].originalValue,40)
+ deleteEntity('assetChanges','c');assert.equal(DB.assetChanges.length,1)
+ DB.assets=[{id:'active',cardNo:'A',originalValue:100,accumulatedDepreciation:20,status:'在用',transferDate:'2024-01-01',depreciationMonths:100},{id:'closed',cardNo:'C',originalValue:900,accumulatedDepreciation:600,status:'已处置',transferDate:'2020-01-01',depreciationMonths:60},{id:'missing',cardNo:'M',originalValue:80,accumulatedDepreciation:10,status:'停用',depreciationMonths:60}]
+ FILTER.status='在用';FILTER.project=FILTER.search=FILTER.currency=''
+ assert.equal(currentRows('assets').length,1)
+ const assetsPage=viewAssets()
+ assert(assetsPage.includes('stat-value">'+fmtMoney(100)+'<')&&assetsPage.includes('stat-value">'+fmtMoney(80)+'<'))
+ assert.equal(depreciationInfo(DB.assets[1]).monthly,0)
+ recalcAllDepreciation();assert.equal(DB.assets[1].accumulatedDepreciation,600);assert.equal(DB.assets[2].accumulatedDepreciation,10)
+ FILTER.status='';FILTER.month='2026-01'
+ DB.progress=[{month:'2026-01'},{month:'2026-02'}]
+ assert.equal(currentRows('progress').length,1);assert.equal(currentRows('progress')[0].month,'2026-01')
+ assert(!paidRecord({status:'已付清',payDate:'2199-12-31'}))
+ DB.payables=[bill];bill.contractId='A';bill.currency='USD';DB.allocations=[]
+ for(const [k,id] of [['projects','p'],['suppliers','s'],['contracts','A']]){
+  const count=DB[k].length;deleteEntity(k,id);assert.equal(DB[k].length,count)
+ }
+ console.log('PASS asset status and depreciation, immutability, deletion, cutoff and CSV scope')
  `)
 }
 }

@@ -10,3 +10,20 @@ $p=Start-Process -FilePath $exe.FullName -ArgumentList '--desk-test' -PassThru
 if (!$p.WaitForExit(60000)) {$p.Kill();throw 'Startup timed out'}
 if ($p.ExitCode -ne 0) {throw 'Desktop test failed'}
 Get-FileHash release/AccountingDesk-Setup-*.exe
+
+# Exercise the installed program only on the disposable GitHub-hosted runner.
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+  $setup = @(Get-ChildItem release/AccountingDesk-Setup-*.exe)
+  if ($setup.Count -ne 1) { throw 'Expected one Windows installer' }
+  $dest = Join-Path $env:RUNNER_TEMP ("AccountingDesk-" + [guid]::NewGuid().ToString('N'))
+  $install = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$dest" -PassThru
+  if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Silent setup failed' }
+  $installed = Join-Path $dest 'AccountingDesk.exe'
+  if (!(Test-Path -LiteralPath $installed)) {throw "Installed executable missing at $installed"}
+  if ((Get-FileHash $installed).Hash -ne (Get-FileHash $exe.FullName).Hash) {throw 'Installed executable mismatch'}
+  foreach ($attempt in 1..2) {
+    $smoke = Start-Process -FilePath $installed -ArgumentList '--desk-test' -PassThru
+    if (!$smoke.WaitForExit(90000) -or $smoke.ExitCode -ne 0) {throw "Installed startup $attempt failed"}
+  }
+  Write-Output 'PASS Windows silent installation, installed binary hash and two isolated startup tests'
+}

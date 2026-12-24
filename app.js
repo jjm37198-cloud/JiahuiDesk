@@ -838,6 +838,8 @@ function precheck(input){
  const seen=new Set()
  if(kind===0)for(const t of data){seen.add(importKey(t,kind));if(t.importKey)seen.add(t.importKey)}
  else for(const b of batches)if(!b.aoa&&b.kind===kind)for(const r of b.records)seen.add(importKey(r,kind))
+ const prior=new Map()
+ if(kind===1)for(const b of batches)if(!b.aoa&&b.kind===1)for(const r of b.records)prior.set(importKey(r,1),r)
  const entries=[],ok=[],problems=[]
  const src=raw.slice(header+1)
  if(!src.length||src.length>10000)throw Error('请选择正确的表头，每次导入 1 至 10,000 行。')
@@ -847,6 +849,10 @@ function precheck(input){
   try{
    rec=toRecord(row,kind,map,input.wb.date1904)
    const key=importKey(rec,kind)
+   if(kind===1&&seen.has(key)){
+    const old=prior.get(key)
+    if(!old||['debit','credit','code','currency','voucherDate','summary','account'].some(f=>['debit','credit'].includes(f)?cents(old[f]||0)!==cents(rec[f]||0):(old[f]||'')!==(rec[f]||'')))throw Error('重复或修订凭证，请复核整张凭证')
+   }
    if(seen.has(key)){duplicate=true;repeated++;issue='重复键，已跳过'}
    else {seen.add(key);ok.push(rec)}
   }catch(e){issue=e.message}
@@ -855,6 +861,17 @@ function precheck(input){
   const line={number:row.number,example,issue,duplicate,rec}
   entries.push(line)
   if(issue)problems.push(line)
+ }
+ if(kind===1){
+  const totals=new Map()
+  for(const r of ok){
+   const key=JSON.stringify([r.company,r.period,r.voucher,r.currency])
+   const d=cents(r.debit||0),c=cents(r.credit||0)
+   if(!!d===!!c)throw Error('凭证借贷方向异常 '+r.voucher)
+   totals.set(key,(totals.get(key)||0n)+d-c)
+  }
+  if(problems.some(r=>!r.duplicate))ok.length=0
+  else for(const [k,v] of totals)if(v)throw Error('凭证借贷不平，整批暂停 '+k)
  }
  return {entries,ok,repeated,problems,cacheCount}
 }
