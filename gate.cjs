@@ -66,10 +66,8 @@ function validate(next,previous={}){
   for(const [amount,base,book] of [['planAmount','planAmountAOA'],['actualAmount','actualAmountAOA'],['bookAmount','bookAmountAOA',true]]){
    if(r[amount]==null&&r[base]==null)continue
    const currency=book?r.bookCurrency:r.currency,fxRate=book?r.bookFxRate:r.fxRate
-   Finance.amounts({amount:r[amount]??0,currency,fxRate})
-   const product=Finance.fixed(r[amount]??0)*Finance.fixed(fxRate||1,10)
-   const total=(product+500000000000n)/1000000000000n*100n
-   if(r[base]!=null&&Finance.fixed(r[base])!==total)throw Error('进度折算金额与原币、汇率不符，请人工复核')
+   const total=Finance.progressLine({amount:r[amount]??0,currency,fxRate}).aoa
+   if(r[base]!=null&&Finance.fixed(r[base])!==BigInt(total)*100n)throw Error('进度折算金额与原币、汇率不符，请人工复核')
   }
  }
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)

@@ -17,14 +17,66 @@ const Finance=(()=>{
  }
  const unit=10n**10n
  const round=(n,d)=>(n+d/2n)/d
- function amounts(r){
+ function components(r){
   const a=fixed(r.amount),rate=fixed(r.currency==='AOA'&&!present(r.fxRate)?1:r.fxRate,10)
   if(!['USD','CNY','AOA','EUR'].includes(r.currency)||!rate||r.currency==='AOA'&&rate!==unit)fail('币种或汇率无效')
   const tax=r.taxMode==='含税'?fixed(r.taxRate,10):0n
   const base=100n*unit
-  const out={amountAOA:round(a*rate,unit),amountNet:round(a*base,base+tax),amountNetAOA:round(a*rate*100n,base+tax)}
+  return {a,rate,base,tax}
+ }
+ function convertedCents(amount,rate){
+  const n=round(fixed(amount)*fixed(rate,10),unit)
+  if(n>BigInt(Number.MAX_SAFE_INTEGER))fail('折算金额超出范围')
+  return n
+ }
+ function amounts(r){
+  const {a,rate,base,tax}=components(r)
+  const out={amountAOA:convertedCents(r.amount,r.currency==='AOA'?1:r.fxRate),amountNet:round(a*base,base+tax),amountNetAOA:round(a*rate*100n,base+tax)}
   for(const n of Object.values(out))if(n>BigInt(Number.MAX_SAFE_INTEGER))fail('折算金额超出范围')
   return out
+ }
+ // 工程进度按整宽扎入账，直接舍入原始乘积，不能先舍入到分。
+ function progressLine(r){
+  const {a,rate,base,tax}=components(r)
+  const converted=round(a*rate,base),netConverted=round(a*rate,base+tax)
+  if(converted*100n>BigInt(Number.MAX_SAFE_INTEGER))fail('折算金额超出范围')
+  return {aoa:Number(converted),netAOA:Number(netConverted),net:Number(round(a*base,base+tax))/100}
+ }
+ function progressFields(r){
+  const line=(amount,taxMode,book=false)=>progressLine({amount:amount??0,taxMode,taxRate:r.taxRate??0,
+   currency:book?r.bookCurrency:r.currency,fxRate:book?r.bookFxRate:r.fxRate})
+  const plan=line(r.planAmount,r.taxMode),actual=line(r.actualAmount,r.actualTaxBasis==='含税确认'?'含税':'不含税')
+  const book=line(r.bookAmount,r.bookTaxBasis==='含税确认'?'含税':'不含税',true)
+  return {planAmountNet:plan.net,planAmountAOA:plan.aoa,planNetAOA:plan.netAOA,
+   actualAmountNet:actual.net,actualAmountAOA:actual.aoa,bookAmountNet:book.net,bookAmountAOA:book.aoa}
+ }
+ // 目标累计净额减前期净额后，再按录入币种和税率反算到分。
+ function fromPercent(plan,percent,prior,rate,taxMode,taxRate){
+  const base=100n*unit,fx=fixed(rate,10),tax=taxMode==='含税'?fixed(taxRate??0,10):0n
+  if(!fx)fail('币种或汇率无效')
+  const delta=fixed(plan)*fixed(percent,10)-fixed(prior)*base
+  if(delta<0n)fail('累计进度回调，请改用实际金额')
+  const cents=round(delta*unit*(base+tax),base*base*fx)
+  if(cents>BigInt(Number.MAX_SAFE_INTEGER))fail('反算金额超出范围')
+  return Number(cents)/100
+ }
+ function exchange(amount,rate,contract){
+  const n=fixed(amount)*(fixed(rate,10)-fixed(contract,10)),d=100n*unit
+  // 保留 Math.round 的负数半值向正无穷舍入规则。
+  return Number(n<0n?-((-n+d/2n-1n)/d):round(n,d))
+ }
+ // 累计折旧按总月份一次舍入，避免月折旧舍入误差逐月叠加。
+ function depreciation(value,residual,term,months){
+  const base=100n*unit,rate=fixed(residual,10)
+  if(rate>base||!Number.isSafeInteger(term)||term<=0||!Number.isSafeInteger(months)||months<0)fail('折旧参数异常')
+  const cost=fixed(value)*(base-rate),den=base*BigInt(term)
+  return {monthly:Number(round(cost,den))/100,should:Number(round(cost*BigInt(Math.min(months,term)),den))/100}
+ }
+ function splitAsset(value,depreciated,part){
+  const base=fixed(value),dep=fixed(depreciated),take=fixed(part)
+  if(!take||take>=base||dep>base)fail('拆分金额或累计折旧异常')
+  const share=round(dep*take,base)
+  return {share:Number(share)/100,remainingDep:Number(dep-share)/100,remainingValue:Number(base-take)/100}
  }
  function checkMoney(k,r){
   if(['payments','payables','transfers','cip'].includes(k)&&!fixed(r.amount))fail('金额必须大于零')
@@ -122,6 +174,6 @@ const Finance=(()=>{
   for(const r of old.transfers||[])if(!indexes.transfers.has(r.id)&&cards.has(r.cardNo))fail('转固仍关联资产卡片')
   capacity(db)
  }
- return {signed,fixed,amounts,checkMoney,references,capacity,check}
+ return {signed,fixed,convertedCents,amounts,progressLine,progressFields,fromPercent,exchange,depreciation,splitAsset,checkMoney,references,capacity,check}
 })()
 if(typeof module!=='undefined')module.exports=Finance

@@ -1,0 +1,40 @@
+'use strict'
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const F=require('./finance.js'),Store=require('./store.cjs'),gate=require('./gate.cjs')
+const row={id:'r',month:'2026-12',currency:'USD',fxRate:'950',planAmount:'2.01',actualAmount:'2.01',bookAmount:'10.50',bookCurrency:'AOA',bookFxRate:1}
+const fields=F.progressFields(row)
+assert.deepEqual(fields,{planAmountNet:2.01,planAmountAOA:1910,planNetAOA:1910,actualAmountNet:2.01,actualAmountAOA:1910,bookAmountNet:10.5,bookAmountAOA:11})
+assert.equal(F.progressLine({amount:1,currency:'EUR',fxRate:'1.4999999999'}).aoa,1)
+assert.equal(F.progressLine({amount:114,currency:'CNY',fxRate:'1.005',taxMode:'含税',taxRate:14}).netAOA,101)
+assert.equal(F.amounts({amount:114,currency:'CNY',fxRate:'1.005',taxMode:'含税',taxRate:14}).amountNetAOA,10050n)
+assert.equal(F.fromPercent(100,12.5,2,2,'含税',14),5.99)
+assert.equal(F.fromPercent(100,12.5,0,1,'不含税'),12.5)
+assert.throws(()=>F.fromPercent(100,10,11,1),/回调/)
+assert.throws(()=>F.progressFields({...row,fxRate:0}),/汇率/)
+assert.equal(F.exchange('2.01','951','1'),1910)
+assert.equal(F.exchange('2.01','1','951'),-1909)
+assert.deepEqual(F.splitAsset('10.00','0.01','5.00'),{share:0.01,remainingDep:0,remainingValue:5})
+assert.equal(F.depreciation(100,0,3,2).should,66.67)
+assert.equal(F.depreciation(100,5,3,12).should,95)
+const engineering={projects:[{id:'p'}],suppliers:[],contracts:[],payments:[],payables:[],progress:[{...row,...fields}],transfers:[],assets:[],assetChanges:[],projectSuppliers:[],documents:[],cip:[]}
+const data={data:[],engineering},json=JSON.stringify(data),k='deskV1'
+gate.validate(data)
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'jh-beta7-')),db=new Store(root)
+try{
+ db.set(k,json)
+ const saved=db.get(k)
+ assert.deepEqual(db.preview(json).losses,[])
+ assert.deepEqual(db.preview('{"data":[]}').losses,['项目 1 条','进度 1 条'])
+ assert.equal(db.get(k),saved)
+ db.checkpoint();assert.equal(db.health(),1)
+ const backup=db.backupData(db.list()[0].name)
+ assert.deepEqual(JSON.parse(backup).engineering.progress,engineering.progress)
+ engineering.progress[0].actualAmountAOA=1909
+ const bad=JSON.stringify(data)
+ for(const run of [()=>db.set(k,bad),()=>db.preview(bad)])assert.throws(run,/折算金额/)
+ assert.equal(db.get(k),saved)
+ const read=db.get.bind(db)
+ db.get=key=>key===k?bad:read(key)
+ assert.throws(()=>db.health(),/折算金额/)
+ console.log('PASS Beta7 fixed point, tax, exchange, progress, restore warnings and business health')
+}finally{db.db.close();fs.rmSync(root,{recursive:true,force:true})}

@@ -94,7 +94,7 @@ function compareRelease(a,b){
  return x.map((v,i)=>v-y[i]).find(Boolean)||0
 }
 class Store{
- constructor(root,version='2.0.0-beta.6'){
+ constructor(root,version='2.0.0-beta.7'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -256,6 +256,7 @@ class Store{
  }
  health(){
   check(this.db)
+  gate.validate(JSON.parse(this.get('deskV1')))
   const list=this.snaps.list()
   for(const {name} of list)for(const id of this.snaps.manifest(name))this.snaps.chunk(id)
   for(const {name} of this.list().filter(x=>x.name.endsWith('.sqlite'))){
@@ -312,7 +313,13 @@ class Store{
   return prefix+(e?.payables?.length||0)+' 笔应付，'+(e?.allocations||[]).filter(a=>!a.voided).length+' 笔有效核销 · '+([...totals].map(([c,n])=>c+' '+require('./aoa.js').fmt(n*100000000n)).join(' / ')||'无核销')
  }
  const current=this.get('deskV1')
- return {hash:hashFile(value),currentHash:hashFile(current),before:summarize(JSON.parse(current)),after:summarize(input),logs:input.auditTrail?.logs?.length||0}
+ const previous=JSON.parse(current),losses=[]
+ const labels={projects:'项目',contracts:'合同',payments:'付款',payables:'应付',progress:'进度',cip:'在建工程',assets:'资产',transfers:'转固',allocations:'核销',suppliers:'供应商',projectSuppliers:'项目供应商',documents:'工程资料',assetChanges:'资产变更'}
+ for(const [key,label] of Object.entries(labels)){
+  const count=previous.engineering?.[key]?.length||0
+  if(count&&!input.engineering?.[key]?.length)losses.push(label+' '+count+' 条')
+ }
+ return {losses,hash:hashFile(value),currentHash:hashFile(current),before:summarize(previous),after:summarize(input),logs:input.auditTrail?.logs?.length||0}
 
  }
  replace(value,source='完整导入',file='JSON',reason='手动恢复',expected){

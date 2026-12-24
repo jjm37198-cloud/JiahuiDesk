@@ -1608,7 +1608,7 @@ function storagePanel(){
  }catch(e){p.textContent='空间检查异常，未清理。'+e.message}
 }
 async function health16(){
- try{alert('数据库、归档文件及完整备份校验通过，已验证 '+(await background('health16'))+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
+ try{alert('个人库账务、工程关联、数据库、归档文件及完整备份校验通过，已验证 '+(await background('health16'))+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
 }
 function pin16(name,lock){
  try{desk('pin16',name,lock);refresh();storagePanel()}catch(e){alert(e.message)}
@@ -1629,13 +1629,14 @@ async function recover(op,value,file){
  try{plan=await background('preview',value,op);if(demo||page!==5)return}catch(e){alert('恢复预检未通过：'+e.message);return}
  const modal=document.createElement('dialog')
  modal.style.cssText='max-width:620px;padding:24px;border:0;border-radius:16px'
- modal.innerHTML='<h2>恢复前复核</h2><p>来源：'+esc(file||value)+'</p><p>当前：'+esc(plan.before)+'</p><p>恢复后：'+esc(plan.after)+'</p><p>将先创建备份，再替换个人库全部业务数据，保留本机历史。'+(op==='restore'?'本机快照不回滚操作日志。':plan.logs?'来源日志 '+plan.logs+' 条，将去重并标注迁入。':'旧文件不含历史日志。')+'</p><form><input required maxlength="300" placeholder="必填：恢复原因" style="width:100%"><p><button type="button">取消</button> <button class="primary" type="submit">确认恢复</button></p></form>'
+ const warning=plan.losses?.length?'<p style="color:#b42318"><strong>以下工程数据将全部清空：</strong>'+esc(plan.losses.join('、'))+'</p><label><input type="checkbox" required>我确认清空上述数据，仅保留备份中的内容</label>':''
+ modal.innerHTML='<h2>恢复前复核</h2><p>来源：'+esc(file||value)+'</p><p>当前：'+esc(plan.before)+'</p><p>恢复后：'+esc(plan.after)+'</p><p>将先创建备份，再替换个人库全部业务数据，保留本机历史。'+(op==='restore'?'本机快照不回滚操作日志。':plan.logs?'来源日志 '+plan.logs+' 条，将去重并标注迁入。':'旧文件不含历史日志。')+'</p><form>'+warning+'<input type="text" required maxlength="300" placeholder="必填：恢复原因" style="width:100%"><p><button type="button">取消</button> <button class="primary" type="submit">确认恢复</button></p></form>'
  document.body.appendChild(modal)
  modal.onclose=()=>modal.remove()
  modal.querySelector('button').onclick=()=>modal.close()
  modal.querySelector('form').onsubmit=e=>{
   e.preventDefault()
-  const reason=modal.querySelector('input').value.trim()
+  const reason=modal.querySelector('input[type=text]').value.trim()
   if(!reason)return alert('请填写恢复原因')
   try{desk(op,value,{file,reason,hash:plan.hash,currentHash:plan.currentHash});modal.close();load();generateCycles(true);render();refresh();alert('恢复成功，共 '+data.length+' 条事项')}catch(e){if(e.message.includes('预检')||e.message.includes('已变化'))modal.close();alert('恢复失败：'+e.message)}
  }

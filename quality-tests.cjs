@@ -110,6 +110,15 @@ if(!demo){
  commitImport();assert.equal(DB.payables.length,0)
  saveState=(protect,source,receipt)=>{if(receipt)entityCommit.finish(true)}
  commitImport();assert.equal(DB.payables.length,1);assert.equal(DB.payables[0].contractId,'A')
+ const savedImport=IMPORT
+ const sample7={projectId:'Project',month:'2026-11',stage:'Beta7',currency:'USD',fxRate:950,bookCurrency:'AOA',bookFxRate:1,amountMode:'截至本月累计',planAmount:2.01,actualAmount:2.01,bookAmount:10.50,taxMode:'不含税'}
+ IMPORT={entKey:'progress',map:Object.fromEntries(Object.keys(sample7).map((k,i)=>[k,i])),rows:[Object.values(sample7)]}
+ commitImport();assert.equal(DB.progress[0]?.planAmountAOA,1910)
+ const imported7=DB.progress.shift()
+ for(const [key,value] of Object.entries({...sample7,projectId:'p'}))$('#f_'+key,$('#modalBody')).value=String(value)
+ wireProgressFields()
+ for(const k of Object.keys(Finance.progressFields(imported7)))assert.equal(Number($('#f_'+k,$('#modalBody')).value),imported7[k],k)
+ IMPORT=savedImport
  const snap=JSON.stringify(DB)
  IMPORT.rows.unshift(['Other','Project','HT-B','USD',200,'2026-10-01'])
  commitImport();assert.equal(JSON.stringify(DB),snap)

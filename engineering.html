@@ -471,14 +471,66 @@ const Finance=(()=>{
  }
  const unit=10n**10n
  const round=(n,d)=>(n+d/2n)/d
- function amounts(r){
+ function components(r){
   const a=fixed(r.amount),rate=fixed(r.currency==='AOA'&&!present(r.fxRate)?1:r.fxRate,10)
   if(!['USD','CNY','AOA','EUR'].includes(r.currency)||!rate||r.currency==='AOA'&&rate!==unit)fail('币种或汇率无效')
   const tax=r.taxMode==='含税'?fixed(r.taxRate,10):0n
   const base=100n*unit
-  const out={amountAOA:round(a*rate,unit),amountNet:round(a*base,base+tax),amountNetAOA:round(a*rate*100n,base+tax)}
+  return {a,rate,base,tax}
+ }
+ function convertedCents(amount,rate){
+  const n=round(fixed(amount)*fixed(rate,10),unit)
+  if(n>BigInt(Number.MAX_SAFE_INTEGER))fail('折算金额超出范围')
+  return n
+ }
+ function amounts(r){
+  const {a,rate,base,tax}=components(r)
+  const out={amountAOA:convertedCents(r.amount,r.currency==='AOA'?1:r.fxRate),amountNet:round(a*base,base+tax),amountNetAOA:round(a*rate*100n,base+tax)}
   for(const n of Object.values(out))if(n>BigInt(Number.MAX_SAFE_INTEGER))fail('折算金额超出范围')
   return out
+ }
+ // 工程进度按整宽扎入账，直接舍入原始乘积，不能先舍入到分。
+ function progressLine(r){
+  const {a,rate,base,tax}=components(r)
+  const converted=round(a*rate,base),netConverted=round(a*rate,base+tax)
+  if(converted*100n>BigInt(Number.MAX_SAFE_INTEGER))fail('折算金额超出范围')
+  return {aoa:Number(converted),netAOA:Number(netConverted),net:Number(round(a*base,base+tax))/100}
+ }
+ function progressFields(r){
+  const line=(amount,taxMode,book=false)=>progressLine({amount:amount??0,taxMode,taxRate:r.taxRate??0,
+   currency:book?r.bookCurrency:r.currency,fxRate:book?r.bookFxRate:r.fxRate})
+  const plan=line(r.planAmount,r.taxMode),actual=line(r.actualAmount,r.actualTaxBasis==='含税确认'?'含税':'不含税')
+  const book=line(r.bookAmount,r.bookTaxBasis==='含税确认'?'含税':'不含税',true)
+  return {planAmountNet:plan.net,planAmountAOA:plan.aoa,planNetAOA:plan.netAOA,
+   actualAmountNet:actual.net,actualAmountAOA:actual.aoa,bookAmountNet:book.net,bookAmountAOA:book.aoa}
+ }
+ // 目标累计净额减前期净额后，再按录入币种和税率反算到分。
+ function fromPercent(plan,percent,prior,rate,taxMode,taxRate){
+  const base=100n*unit,fx=fixed(rate,10),tax=taxMode==='含税'?fixed(taxRate??0,10):0n
+  if(!fx)fail('币种或汇率无效')
+  const delta=fixed(plan)*fixed(percent,10)-fixed(prior)*base
+  if(delta<0n)fail('累计进度回调，请改用实际金额')
+  const cents=round(delta*unit*(base+tax),base*base*fx)
+  if(cents>BigInt(Number.MAX_SAFE_INTEGER))fail('反算金额超出范围')
+  return Number(cents)/100
+ }
+ function exchange(amount,rate,contract){
+  const n=fixed(amount)*(fixed(rate,10)-fixed(contract,10)),d=100n*unit
+  // 保留 Math.round 的负数半值向正无穷舍入规则。
+  return Number(n<0n?-((-n+d/2n-1n)/d):round(n,d))
+ }
+ // 累计折旧按总月份一次舍入，避免月折旧舍入误差逐月叠加。
+ function depreciation(value,residual,term,months){
+  const base=100n*unit,rate=fixed(residual,10)
+  if(rate>base||!Number.isSafeInteger(term)||term<=0||!Number.isSafeInteger(months)||months<0)fail('折旧参数异常')
+  const cost=fixed(value)*(base-rate),den=base*BigInt(term)
+  return {monthly:Number(round(cost,den))/100,should:Number(round(cost*BigInt(Math.min(months,term)),den))/100}
+ }
+ function splitAsset(value,depreciated,part){
+  const base=fixed(value),dep=fixed(depreciated),take=fixed(part)
+  if(!take||take>=base||dep>base)fail('拆分金额或累计折旧异常')
+  const share=round(dep*take,base)
+  return {share:Number(share)/100,remainingDep:Number(dep-share)/100,remainingValue:Number(base-take)/100}
  }
  function checkMoney(k,r){
   if(['payments','payables','transfers','cip'].includes(k)&&!fixed(r.amount))fail('金额必须大于零')
@@ -576,7 +628,7 @@ const Finance=(()=>{
   for(const r of old.transfers||[])if(!indexes.transfers.has(r.id)&&cards.has(r.cardNo))fail('转固仍关联资产卡片')
   capacity(db)
  }
- return {signed,fixed,amounts,checkMoney,references,capacity,check}
+ return {signed,fixed,convertedCents,amounts,progressLine,progressFields,fromPercent,exchange,depreciation,splitAsset,checkMoney,references,capacity,check}
 })()
 if(typeof module!=='undefined')module.exports=Finance
 </script>
@@ -612,28 +664,20 @@ function curLabel(c){return c?curMeta(c).name+'('+c+')':'—'}
 function curSymbol(c){return curMeta(c).symbol}
 /* 1 单位原币折合多少宽扎；AOA 恒为 1 */
 function fxRateOf(cur,rate){const c=String(cur||'AOA').toUpperCase();return c==='AOA'?1:(Number(rate)||curMeta(c).defaultRate)}
-function amountAOA(amount,cur,rate){return (Number(amount)||0)*fxRateOf(cur,rate)}
-/* 含税金额 → 不含税金额：含税÷(1+税率)；不含税原样返回 */
+function amountAOA(amount,cur,rate){return Number(Finance.convertedCents(amount||0,fxRateOf(cur,rate)))/100}
 function netOf(amount,taxMode,taxRate){
-  const a=Number(amount)||0;
-  if(taxMode==='含税'){const r=Number(taxRate)||0;return r>-100?a/(1+r/100):a}
-  return a;
+  return Number(Finance.amounts({amount:amount||0,currency:'AOA',taxMode,taxRate:taxRate??0}).amountNet)/100
 }
-/* 不含税金额 → 含税金额：不含税×(1+税率) */
-function grossOf(amount,taxMode,taxRate){
-  const a=Number(amount)||0;
-  if(taxMode==='含税'){const r=Number(taxRate)||0;return r>-100?a*(1+r/100):a}
-  return a;
+function netAOA(amount,taxMode,taxRate,cur,fx){
+  return Number(Finance.amounts({amount:amount||0,currency:cur||'AOA',fxRate:fxRateOf(cur,fx),taxMode,taxRate:taxRate??0}).amountNetAOA)/100
 }
-/* 不含税折宽扎 */
-function netAOA(amount,taxMode,taxRate,cur,fx){return amountAOA(netOf(amount,taxMode,taxRate),cur,fx)}
 /* 汇兑损益 = 原币金额 × (实际付款即期汇率 − 合同约定汇率)，正数为多付(损失) */
 function fxGainLoss(p){
   const amt=Number(p.amount)||0;
   if((p.currency||'AOA')==='AOA')return 0;
   const rate=Number(p.fxRate)||curMeta(p.currency).defaultRate;
   const contract=Number(p.contractRate)||rate;
-  return amt*(rate-contract);
+  return Finance.exchange(amt,rate,contract);
 }
 function fmtCur(amount,cur){return curSymbol(cur)+fmtNum(amount)}
 const PROJ_TYPES = ['主体工程','零星工程','日常项目'];
@@ -971,21 +1015,18 @@ function progressStats(r,list){
     if(a>0){plan=a;planCur=x.currency||'AOA';planRate=fxRateOf(planCur,x.fxRate);planTax=x.taxMode||'';planTr=x.taxRate}
   });
   if(!plan){plan=Number(r.planAmount)||0;planCur=r.currency||'AOA';planRate=fxRateOf(planCur,r.fxRate);planTax=r.taxMode||'';planTr=r.taxRate}
-  const planAoa=amountAOA(plan,planCur,planRate);
-  // 分母：计划金额剔除税额后折宽扎（不含税口径）
-  const planNet=netOf(plan,planTax,planTr),planNetAoa=amountAOA(planNet,planCur,planRate);
+  const line=(amount,currency,fxRate,taxMode,taxRate)=>Finance.progressLine({amount,currency:currency||'AOA',fxRate:fxRateOf(currency,fxRate),taxMode,taxRate:taxRate??0});
+  const {aoa:planAoa,net:planNet,netAOA:planNetAoa}=line(plan,planCur,planRate,planTax,planTr);
   let actAoa=0,bookAoa=0,actNetAoa=0,bookNetAoa=0,actOrig=0,bookOrig=0,actCur=planCur,bookCur='AOA';
   upto.forEach(x=>{
     const aa=Number(x.actualAmount)||0,ba=Number(x.bookAmount)||0;
-    const aaAoa=amountAOA(aa,x.currency,x.fxRate);
-    const baAoa=amountAOA(ba,x.bookCurrency||'AOA',x.bookFxRate);
+
     // 形象金额按自身口径剔税：默认不含税确认（填多少就是多少，不再跟随计划含税口径重复剔税）；
     // 老数据无 actualTaxBasis 时回退跟随计划口径，保证历史进度不变
     const actBasis=x.actualTaxBasis||'';
     const actTax=actBasis?(actBasis==='含税确认'?'含税':'不含税'):(x.taxMode||planTax);
-    const aaNetAoa=amountAOA(netOf(aa,actTax,x.taxRate==null?planTr:x.taxRate),x.currency,x.fxRate);
-    const bookTax=x.bookTaxBasis||'不含税确认';
-    const baNetAoa=amountAOA(netOf(ba,bookTax==='含税确认'?'含税':'不含税',x.taxRate),x.bookCurrency||'AOA',x.bookFxRate);
+    const {aoa:aaAoa,netAOA:aaNetAoa}=line(aa,x.currency,x.fxRate,actTax,x.taxRate??planTr);
+    const {aoa:baAoa,netAOA:baNetAoa}=line(ba,x.bookCurrency,x.bookFxRate,x.bookTaxBasis==='含税确认'?'含税':'不含税',x.taxRate);
     if(x.amountMode==='截至本月累计'){
       actAoa=aaAoa;bookAoa=baAoa;actNetAoa=aaNetAoa;bookNetAoa=baNetAoa;actOrig=aa;bookOrig=ba;
       actCur=x.currency||'AOA';bookCur=x.bookCurrency||'AOA';
@@ -1097,7 +1138,7 @@ function allocationPanel(rows){
   for(const id of r.paymentIds)payIds.add(id)
  }
  const line=(b,i,pay)=>{
-  const used=((pay?payments:bills).get(b.id)||0),left=Math.round(b.amount*100)-used
+  const used=((pay?payments:bills).get(b.id)||0),left=Number(Finance.fixed(b.amount))-used
   const action=pay?'':!eligible.has(b.id)||!b.id?'待复核':left===0?'已核销':'<button class="btn btn-sm btn-primary" onclick="allocateDialog('+i+')">分配付款</button>'
   return '<tr><td>'+ (pay?'付款':'应付')+'</td><td>'+esc(suppName(b.supplierId))+' · '+esc(projName(b.projectId))+' · '+esc(refLabel('contracts',b.contractId))+'</td><td>'+esc(referenceFor(b))+'</td><td>'+esc(b.currency)+'</td><td>'+fmtNum(b.amount)+'</td><td>'+(used/100).toFixed(2)+'</td><td>'+(left/100).toFixed(2)+'</td><td>'+action+'</td></tr>'
  }
@@ -1117,7 +1158,8 @@ function payableCompareRows(){
   const valid=!!(contractId&&c&&projects.has(projectId)&&suppliers.has(supplierId)&&c.supplierId===supplierId&&c.projectId===projectId&&CURRENCIES.includes(currency)&&(!c.currency||c.currency===currency))
   const k=JSON.stringify([supplierId,projectId,contractId,currency,valid?null:[isPay,p.id||index]])
   const r=map[k]??={key:k,supplierId,projectId,currency,contractId,contract:c?.contractNo||c?.name||'未匹配',valid,payable:0,paid:0,payableIds:[],paymentIds:[],firstPayDate:'',lastPayDate:'',payableCount:0,payCount:0}
-  const amt=Number(p.amount),cents=Math.round(amt*100)
+  const amt=Number(p.amount);let cents
+  try{cents=Number(Finance.fixed(p.amount))}catch{r.invalid=true}
   if(!Number.isSafeInteger(cents)||amt<=0||Math.abs(amt*100-cents)>0.00001||isPay&&!paidRecord(p))r.invalid=true
   const field=isPay?'paid':'payable'
   if(Number.isSafeInteger(cents)&&(!isPay||paidRecord(p)))r[field]+=cents
@@ -1245,10 +1287,9 @@ function inProjectScope(r,scope){
 function depreciationInfo(a){
   if(a.status==='已处置'||!/^\d{4}-\d{2}-\d{2}$/.test(a.transferDate)||!Number.isFinite(Date.parse(a.transferDate))||new Date(a.transferDate).toISOString().slice(0,10)!==a.transferDate||a.transferDate>today()||!Number.isInteger(+a.depreciationMonths)||+a.depreciationMonths<=0||!(+a.originalValue>0)||!(+(a.residualRate??0)>=0&&+(a.residualRate??0)<=100))return {skip:true,monthly:0,months:0,should:Number(a.accumulatedDepreciation)||0,net:Number(a.originalValue||0)-Number(a.accumulatedDepreciation||0)}
   const ov=Number(a.originalValue)||0, m=Number(a.depreciationMonths)||0, rr=Number(a.residualRate)||0;
-  const monthly = m>0 ? ov*(1-rr/100)/m : 0;
   let months=0;
   if(a.transferDate){const d=new Date(a.transferDate+'T12:00:00'),now=new Date();months=Math.max(0,(now.getFullYear()-d.getFullYear())*12+now.getMonth()-d.getMonth())}
-  const should=Math.min(monthly*months, ov*(1-rr/100));
+  const {monthly,should}=Finance.depreciation(ov,rr,m,months);
   return {monthly,months,should,net:ov-(Number(a.accumulatedDepreciation)||0)};
 }
 
@@ -1322,8 +1363,8 @@ function seedDB(){
     return {id:uid(),projectId:pid,month:mo,amountMode:'截至本月累计',stage,taskName:task,
       planStart:ps,planEnd:pe,actualStart:as,actualEnd:ae,
       currency:c,fxRate:r,planAmount:pa,actualAmount:aa,
-      planAmountAOA:Math.round(pa*r),actualAmountAOA:Math.round(aa*r),
-      bookCurrency:bc,bookFxRate:br,bookAmount:ba,bookAmountAOA:Math.round(ba*br),
+      planAmountAOA:Finance.progressLine({amount:pa,currency:c,fxRate:r}).aoa,actualAmountAOA:Finance.progressLine({amount:aa,currency:c,fxRate:r}).aoa,
+      bookCurrency:bc,bookFxRate:br,bookAmount:ba,bookAmountAOA:Finance.progressLine({amount:ba,currency:bc,fxRate:br}).aoa,
       planPercent:100,actualPercent:ap,bookPercent:bp,
       confirmStatus:'已确认',confirmDate:ae||pe||'',confirmBy:'项目部',owner,status,note};
   };
@@ -1344,7 +1385,7 @@ function seedDB(){
   const Y=(pid,payee,sid,cid,type,cur,amt,rate,contractRate,date,status,invStatus,invCur,invAmt,invDate,invNo,note)=>{
     const fx=fxRateOf(cur,rate),cr=fxRateOf(cur,contractRate);
     return {id:uid(),projectId:pid,payee,supplierId:sid,contractId:cid,payType:type,currency:cur,amount:amt,fxRate:fx,
-      amountAOA:fxRounded(amt,fx)/100,contractRate:cr,fxGainLoss:Math.round(amt*(fx-cr)),
+      amountAOA:fxRounded(amt,fx)/100,contractRate:cr,fxGainLoss:Finance.exchange(amt,fx,cr),
       bookAmount:fxRounded(amt,fx)/100,payDate:date,status,invoiceStatus:invStatus,invoiceCurrency:invCur,
       invoiceAmount:invAmt,invoiceDate:invDate,invoiceNo:invNo,note};
   };
@@ -1656,19 +1697,11 @@ function wireProgressFields(){
       for(const field of [planAoa,planNetAoa,actualAoa,bookAoa])if(field)field.value=''
       return
     }
-    const rec=readRec(),st=progressStats(rec,listFor(rec));
-    const netPlan=netOf(rec.planAmount,rec.taxMode,rec.taxRate);
-    const actTax=rec.actualTaxBasis==='含税确认'?'含税':'不含税';
-    const netActual=netOf(rec.actualAmount,actTax,rec.taxRate);
-    const bookTax=rec.bookTaxBasis==='含税确认'?'含税':'不含税';
-    const netBook=netOf(rec.bookAmount,bookTax,rec.taxRate);
-    if(planNet)planNet.value=Math.round(netPlan*100)/100;
-    if(actualNet)actualNet.value=Math.round(netActual*100)/100;
-    if(bookNet)bookNet.value=Math.round(netBook*100)/100;
-    if(planAoa)planAoa.value=Math.round(amountAOA(rec.planAmount,rec.currency,rec.fxRate));
-    if(planNetAoa)planNetAoa.value=Math.round(amountAOA(netPlan,rec.currency,rec.fxRate));
-    if(actualAoa)actualAoa.value=Math.round(amountAOA(rec.actualAmount,rec.currency,rec.fxRate));
-    if(bookAoa)bookAoa.value=Math.round(amountAOA(rec.bookAmount,rec.bookCurrency,rec.bookFxRate));
+    const rec=readRec();let st,fields;
+    try{fields=Finance.progressFields(rec);st=progressStats(rec,listFor(rec))}
+    catch(e){for(const field of [planNet,actualNet,bookNet,planAoa,planNetAoa,actualAoa,bookAoa])if(field)field.value='';return}
+    const netPlan=fields.planAmountNet;
+    for(const [key,value] of Object.entries(fields))if(el(key))el(key).value=value;
     if(lock)return;lock=true;
     // 计划进度：按不含税计划金额占项目预算（预算默认视同计划口径）
     if(planPct)planPct.value=netPlan&&budget()>0?pct(netPlan,budget()):(planPct.value||0);
@@ -1682,9 +1715,10 @@ function wireProgressFields(){
     if(!val(curSel)||!val(bcurSel)||val(curSel)!=='AOA'&&!(num(rateEl)>0)||val(bcurSel)!=='AOA'&&!(num(brateEl)>0))return toast('请先选定币种并输入汇率','err')
     const rec=readRec();
     lock=true;
+    try{
     if(which==='plan'&&planPct&&planAmt&&budget()>0){
       // 预算为计划口径，反算回录入口径金额
-      planAmt.value=Math.round(grossOf(budget()*num(planPct)/100,rec.taxMode,rec.taxRate));
+      planAmt.value=Finance.fromPercent(budget(),num(planPct),0,1,rec.taxMode,rec.taxRate);
     }
     else if(which==='actual'||which==='book'){
       const st=progressStats(rec,listFor(rec).filter(x=>x.id!==rec.id));
@@ -1692,19 +1726,15 @@ function wireProgressFields(){
       if(which==='actual'&&actualPct&&actualAmt){
         const rate=fxRateOf(rec.currency,rec.fxRate);
         // 目标与前期累计均为不含税折宽扎；反算增量后再还原到形象录入口径
-        const target=st.planNetAoa*num(actualPct)/100;
-        const netDelta=isCum?target:target-st.actualNetAoa;
-        const actTax=rec.actualTaxBasis==='含税确认'?'含税':'不含税';
-        actualAmt.value=Math.round(grossOf(netDelta/rate,actTax,rec.taxRate));
+        actualAmt.value=Finance.fromPercent(st.planNetAoa,num(actualPct),isCum?0:st.actualNetAoa,rate,rec.actualTaxBasis==='含税确认'?'含税':'不含税',rec.taxRate);
       }else if(which==='book'&&bookPct&&bookAmt){
         const rate=fxRateOf(rec.bookCurrency,rec.bookFxRate);
         const bookTax=rec.bookTaxBasis==='含税确认'?'含税':'不含税';
-        const target=st.planNetAoa*num(bookPct)/100;
-        const netDelta=isCum?target:target-st.bookNetAoa;
-        bookAmt.value=Math.round(grossOf(netDelta/rate,bookTax,rec.taxRate));
+        bookAmt.value=Finance.fromPercent(st.planNetAoa,num(bookPct),isCum?0:st.bookNetAoa,rate,bookTax,rec.taxRate);
       }
     }
-    lock=false;calc();
+    }catch(e){toast(e.message,'err')}finally{lock=false}
+    calc();
   };
   const wireCur=(sel,rate)=>{
     if(!sel)return;
@@ -1753,18 +1783,20 @@ function wireFxFields(){
     const rate=rateEl&&rateEl.value!==''?Number(rateEl.value):0;
     if(!cur||cur!=='AOA'&&!(rate>0)){for(const field of [aoaEl,glEl,netAoaEl])if(field)field.value='';return}
     const amt=amtEl&&amtEl.value!==''?Number(amtEl.value):0;
+    try{
     if(aoaEl)aoaEl.value=fxRounded(amt,cur==='AOA'?1:rate)/100;
     if(glEl&&crEl){
       const cr=crEl.value!==''?Number(crEl.value):rate;
-      glEl.value=cur==='AOA'?0:Math.round(amt*(rate-cr));
+      glEl.value=cur==='AOA'?0:Finance.exchange(amt,rate,cr);
     }
     // 含税/不含税：合同与在建工程按税率折算不含税金额及不含税宽扎
     if(taxSel||taxRateEl||netEl||netAoaEl){
       const mode=taxSel?taxSel.value:'含税',tr=taxRateEl&&taxRateEl.value!==''?Number(taxRateEl.value):DEFAULT_TAX_RATE;
-      const net=netOf(amt,mode,tr),fx=fxRateOf(cur,rate);
-      if(netEl)netEl.value=Math.round(net*100)/100;
-      if(netAoaEl)netAoaEl.value=Math.round(net*fx*100)/100;
+      const sums=Finance.amounts({amount:amt,currency:cur,fxRate:fxRateOf(cur,rate),taxMode:mode,taxRate:tr});
+      if(netEl)netEl.value=Number(sums.amountNet)/100;
+      if(netAoaEl)netAoaEl.value=Number(sums.amountNetAOA)/100;
     }
+    }catch(e){for(const field of [aoaEl,glEl,netEl,netAoaEl])if(field)field.value=''}
   };
   if(curSel)curSel.onchange=()=>{
     if(rateEl)rateEl.value=curSel.value==='AOA'?1:'';
@@ -1823,14 +1855,7 @@ function collectForm(entKey,root){
 }
 function validMoney(n){return n!=null&&n!==''&&n>=0&&Number.isSafeInteger(Math.round(n*100))&&Math.abs(n*100-Math.round(n*100))<0.00001}
 function fxRounded(amount,rate){
- function parts(n){
-  const [raw,e='0']=String(n).toLowerCase().split('e'),[a,b='']=raw.split('.')
-  return [BigInt(a+b),b.length-Number(e)]
- }
- if(!Number.isFinite(+amount)||!Number.isFinite(+rate))return NaN
- const [a,i]=parts(+amount),[b,j]=parts(+rate),scale=i+j
- const n=a*b*100n,den=10n**BigInt(Math.max(0,scale))
- return Number(scale<0?n*10n**BigInt(-scale):(n+den/2n)/den)
+ try{return Number(Finance.convertedCents(amount,rate))}catch{return NaN}
 }
 function fxCheck(r){
  if(!CURRENCIES.includes(r.currency)||r.currency!=='AOA'&&!(Number(r.fxRate)>0))return '币种或汇率待人工复核'
@@ -2610,7 +2635,7 @@ function viewAssets(){
 function recalcAllDepreciation(){
   if(!confirmBox('按各资产转固日期与折旧期限，将累计折旧更新至本月？'))return;
   let skipped=0
-  DB.assets.forEach(a=>{const di=depreciationInfo(a);if(di.skip||di.should<Number(a.accumulatedDepreciation||0)){skipped++;return}a.accumulatedDepreciation=Math.round(di.should*100)/100});
+  DB.assets.forEach(a=>{const di=depreciationInfo(a);if(di.skip||di.should<Number(a.accumulatedDepreciation||0)){skipped++;return}a.accumulatedDepreciation=di.should});
   saveState();refreshAll();toast('已计提，跳过已处置、资料不全或累计额将减少的卡片 '+skipped+' 张');
 }
 
@@ -2658,13 +2683,13 @@ function applyAssetChange(id){
     c.newCardNo=c.newCardNo.trim();if(DB.assets.some(x=>x.cardNo===c.newCardNo)){toast('新卡片号已存在','err');return}
     const splitAmt=Number(c.afterValue),base=Number(a.originalValue),dep=Number(a.accumulatedDepreciation||0)
     if(!(splitAmt>0&&splitAmt<base&&dep>=0&&dep<=base&&[base,dep,splitAmt].every(validMoney)))return toast('拆分金额应大于零且小于原值，请核对原值和累计折旧','err')
-    const share=Math.round(dep*splitAmt/base*100)/100
+    const {share,remainingDep,remainingValue}=Finance.splitAsset(base,dep,splitAmt)
     if(!confirmBox('新卡原值 '+splitAmt+'，按比例分摊累计折旧 '+share+'。确认拆分？'))return
-    a.accumulatedDepreciation=Math.round((dep-share)*100)/100
+    a.accumulatedDepreciation=remainingDep
     DB.assets.push({id:uid(),cardNo:c.newCardNo,assetName:a.assetName+'（拆分）',sourceProjectIds:(a.sourceProjectIds||[]).slice(),
       originalValue:splitAmt,transferDate:a.transferDate,depreciationMonths:a.depreciationMonths,residualRate:a.residualRate,
       accumulatedDepreciation:share,status:'在用',note:'由 '+a.cardNo+' 拆分产生'});
-    a.originalValue=Math.round((base-splitAmt)*100)/100;
+    a.originalValue=remainingValue;
   }
   c.applied=true;saveState(true);refreshAll();toast('已同步到资产卡片');
 }
@@ -3487,13 +3512,13 @@ else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=tr
     if(ek==='contracts'||ek==='cip'){
       rec.taxMode=matchOption(rec.taxMode||defaults[ek].taxMode,TAX_MODES);
       if(rec.taxRate==null||rec.taxRate==='')rec.taxRate=DEFAULT_TAX_RATE;
-      const net=netOf(rec.amount,rec.taxMode,rec.taxRate);
-      rec.amountNet=Math.round(net*100)/100;
-      if(rec.amountNetAOA==null)rec.amountNetAOA=Number(Finance.amounts(rec).amountNetAOA)/100;
+      const sums=Finance.amounts({...rec,amount:rec.amount??0});
+      rec.amountNet=Number(sums.amountNet)/100;
+      if(rec.amountNetAOA==null)rec.amountNetAOA=Number(sums.amountNetAOA)/100;
     }
     if(ek==='payments'){
       rec.contractRate=fxRateOf(rec.currency,rec.contractRate||rec.fxRate);
-      if(rec.fxGainLoss==null)rec.fxGainLoss=rec.currency==='AOA'?0:Math.round((Number(rec.amount)||0)*(rec.fxRate-rec.contractRate));
+      if(rec.fxGainLoss==null)rec.fxGainLoss=rec.currency==='AOA'?0:Finance.exchange(rec.amount,rec.fxRate,rec.contractRate);
       rec.invoiceCurrency=normalizeCurrency(rec.invoiceCurrency)||'';
       if(!rec.invoiceStatus&&rec.invoiceNo)rec.invoiceStatus='已开票';
     }
@@ -3515,9 +3540,8 @@ if(rec.confirmStatus==='已确认'&&(!rec.confirmDate||!rec.confirmBy?.trim()))t
       rec.actualTaxBasis=matchOption(rec.actualTaxBasis||defaults.progress.actualTaxBasis,['不含税确认','含税确认']);
       rec.bookTaxBasis=matchOption(rec.bookTaxBasis||defaults.progress.bookTaxBasis,['不含税确认','含税确认']);
       const base=Number(rec.planAmount)||0,r1=rec.fxRate,r2=rec.bookFxRate;
-      const baseAoa=Math.round(amountAOA(rec.planAmount,rec.currency,r1));
-      const baseNet=netOf(base,rec.taxMode,rec.taxRate);
-      const baseNetAoa=amountAOA(baseNet,rec.currency,r1);
+      const plan=Finance.progressLine({...rec,amount:base});
+      const baseNet=plan.net;
       const actTax=rec.actualTaxBasis==='含税确认'?'含税':'不含税';
       const bookTax=rec.bookTaxBasis==='含税确认'?'含税':'不含税';
       const proj=(DB.projects||[]).find(p=>p.id===rec.projectId),budget=proj?Number(proj.budget)||0:0;
@@ -3525,28 +3549,12 @@ if(rec.confirmStatus==='已确认'&&(!rec.confirmDate||!rec.confirmBy?.trim()))t
       const prior=DB.progress.filter(x=>progressGroupKey(x)===progressGroupKey(rec)&&
         (monthOf(x.month)||'')<=(monthOf(rec.month)||''));
       const priorSt=progressStats(rec,prior);
-      if(rec.actualAmount&&rec.actualPercent==null)rec.actualPercent=pc(netOf(rec.actualAmount,actTax,rec.taxRate),baseNet);
-      if(rec.bookAmount&&rec.bookPercent==null)rec.bookPercent=pc(netAOA(rec.bookAmount,bookTax,rec.taxRate,rec.bookCurrency,r2),baseNetAoa);
-      // 仅导入累计百分比时，先扣除此前月份累计，反算本条应录金额（不含税口径还原到形象录入口径）
-      if(rec.actualPercent!=null&&rec.actualAmount==null){
-        const target=baseNetAoa*Number(rec.actualPercent)/100;
-        const delta=rec.amountMode==='截至本月累计'?target:target-priorSt.actualNetAoa;
-        if(delta< -0.005){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 累计进度回调，请改用实际金额并复核');return}
-        rec.actualAmount=Math.round(grossOf(delta/r1,actTax,rec.taxRate)*100)/100;
-      }
-      if(rec.bookPercent!=null&&rec.bookAmount==null&&baseNetAoa>0){
-        const target=baseNetAoa*Number(rec.bookPercent)/100;
-        const delta=rec.amountMode==='截至本月累计'?target:target-priorSt.bookNetAoa;
-        if(delta< -0.005){skip++;problems.push('源行 '+(IMPORT.lines?.[index]??index+1)+' 累计进度回调，请改用实际金额并复核');return}
-        rec.bookAmount=Math.round(grossOf(delta/r2,bookTax,rec.taxRate)*100)/100;
-      }
-      rec.planAmountNet=Math.round(baseNet*100)/100;
-      rec.planAmountAOA=baseAoa;
-      rec.planNetAOA=Math.round(baseNetAoa);
-      rec.actualAmountNet=Math.round(netOf(rec.actualAmount,actTax,rec.taxRate)*100)/100;
-      rec.bookAmountNet=Math.round(netOf(rec.bookAmount,bookTax,rec.taxRate)*100)/100;
-      rec.actualAmountAOA=Math.round(amountAOA(rec.actualAmount,rec.currency,r1));
-      rec.bookAmountAOA=Math.round(amountAOA(rec.bookAmount,rec.bookCurrency,r2));
+      const cumulative=rec.amountMode==='截至本月累计';
+      if(rec.actualPercent!=null&&rec.actualAmount==null)
+        rec.actualAmount=Finance.fromPercent(priorSt.planNetAoa,rec.actualPercent,cumulative?0:priorSt.actualNetAoa,r1,actTax,rec.taxRate);
+      if(rec.bookPercent!=null&&rec.bookAmount==null)
+        rec.bookAmount=Finance.fromPercent(priorSt.planNetAoa,rec.bookPercent,cumulative?0:priorSt.bookNetAoa,r2,bookTax,rec.taxRate);
+      Object.assign(rec,Finance.progressFields(rec));
       const st=progressStats(rec,DB.progress.concat([rec]));
       rec.actualPercent=st.actualPercent;rec.bookPercent=st.bookPercent;
       if(budget>0&&baseNet>0&&rec.planPercent==null)rec.planPercent=pc(baseNet,budget);
@@ -3810,11 +3818,12 @@ function bindEvents(){
 function migrateCurrency(){
   let changed=false;
   (DB.contracts||[]).forEach(c=>{
-    if(!c.currency){c.currency='CNY';c.fxRate=fxRateOf(c.currency,c.fxRate);c.amountAOA=Math.round(amountAOA(c.amount,c.currency,c.fxRate));changed=true}
+    if(c.amount==null||c.amount==='')return;
+    if(!c.currency){c.currency='CNY';c.fxRate=fxRateOf(c.currency,c.fxRate);c.amountAOA=Number(Finance.amounts(c).amountAOA)/100;changed=true}
     // 旧合同无税口径：按不含税处理，保持历史金额与统计不变
     if(!c.taxMode){c.taxMode='不含税';c.taxRate=c.taxRate||DEFAULT_TAX_RATE;changed=true}
-    if(c.amountNet==null){c.amountNet=Math.round(netOf(c.amount,c.taxMode,c.taxRate)*100)/100;changed=true}
-    if(c.amountNetAOA==null){c.amountNetAOA=Math.round(netAOA(c.amount,c.taxMode,c.taxRate,c.currency,c.fxRate)*100)/100;changed=true}
+    if(c.amountNet==null){c.amountNet=Number(Finance.amounts(c).amountNet)/100;changed=true}
+    if(c.amountNetAOA==null){c.amountNetAOA=Number(Finance.amounts(c).amountNetAOA)/100;changed=true}
   });
   (DB.payments||[]).forEach(p=>{
     if(!p.currency){
@@ -3826,8 +3835,8 @@ function migrateCurrency(){
     if(!c.currency){c.currency='AOA';c.fxRate=1;c.amountAOA=Number(c.amount)||0;changed=true}
     // 旧在建工程无税口径：按不含税处理，历史归集金额不变
     if(!c.taxMode){c.taxMode='不含税';c.taxRate=c.taxRate||DEFAULT_TAX_RATE;changed=true}
-    if(c.amountNet==null){c.amountNet=Math.round(netOf(c.amount,c.taxMode,c.taxRate)*100)/100;changed=true}
-    if(c.amountNetAOA==null){c.amountNetAOA=Math.round(netAOA(c.amount,c.taxMode,c.taxRate,c.currency,c.fxRate)*100)/100;changed=true}
+    if(c.amountNet==null){c.amountNet=Number(Finance.amounts(c).amountNet)/100;changed=true}
+    if(c.amountNetAOA==null){c.amountNetAOA=Number(Finance.amounts(c).amountNetAOA)/100;changed=true}
   });
   (DB.progress||[]).forEach(g=>{
     let touched=false;
@@ -3850,20 +3859,16 @@ function migrateCurrency(){
         g.bookAmount=Math.round(base*r1*g.bookPercent/100/r2);
       touched=true;
     }
-    const pa=Number(g.planAmount)||0,aa=Number(g.actualAmount)||0,ba=Number(g.bookAmount)||0;
-    if(g.planAmountAOA==null){g.planAmountAOA=Math.round(pa*r1);touched=true}
-    if(g.actualAmountAOA==null){g.actualAmountAOA=Math.round(aa*r1);touched=true}
-    if(g.bookAmountAOA==null){g.bookAmountAOA=Math.round(ba*r2);touched=true}
     // 旧进度无税口径：按不含税处理，净额=原额，历史进度百分比不变
     if(!g.taxMode){g.taxMode='不含税';g.taxRate=g.taxRate||DEFAULT_TAX_RATE;touched=true}
     // 老进度形象金额原先跟随计划口径；为保持历史进度不变，迁移时按原 taxMode 折算：
     // 原含税→含税确认，原不含税→不含税确认
     if(!g.actualTaxBasis){g.actualTaxBasis=g.taxMode==='含税'?'含税确认':'不含税确认';touched=true}
     if(!g.bookTaxBasis){g.bookTaxBasis='不含税确认';touched=true}
-    if(g.planAmountNet==null){g.planAmountNet=Math.round(netOf(pa,g.taxMode,g.taxRate)*100)/100;touched=true}
-    if(g.planNetAOA==null){g.planNetAOA=Math.round(netAOA(pa,g.taxMode,g.taxRate,g.currency,r1));touched=true}
-    if(g.actualAmountNet==null){g.actualAmountNet=Math.round(netOf(aa,g.actualTaxBasis==='含税确认'?'含税':'不含税',g.taxRate)*100)/100;touched=true}
-    if(g.bookAmountNet==null){g.bookAmountNet=Math.round(netOf(ba,g.bookTaxBasis==='含税确认'?'含税':'不含税',g.taxRate)*100)/100;touched=true}
+    if(['planAmountAOA','actualAmountAOA','bookAmountAOA','planNetAOA','planAmountNet','actualAmountNet','bookAmountNet'].some(k=>g[k]==null)){
+      const fields=Finance.progressFields({...g,fxRate:r1,bookFxRate:r2});
+      for(const [key,value] of Object.entries(fields))if(g[key]==null){g[key]=value;touched=true}
+    }
     if(touched)changed=true;
   });
   return changed;
