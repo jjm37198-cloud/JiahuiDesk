@@ -94,7 +94,7 @@ function compareRelease(a,b){
  return x.map((v,i)=>v-y[i]).find(Boolean)||0
 }
 class Store{
- constructor(root,version='2.0.0-beta.7'){
+ constructor(root,version='2.0.0-beta.8'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -173,7 +173,7 @@ class Store{
   if(review.length&&this.review(review,source)!==true)throw Error('已取消人工复核，原数据未变')
   db.exec('BEGIN IMMEDIATE')
   try{
-   if(review.length&&(this.get(k)||'{}')!==baseline)throw Error('复核期间数据已变化，请重新核对')
+   if(!restore&&(this.get(k)||'{}')!==baseline)throw Error('复核期间数据已变化，请重新核对')
    if(restore && (!restore.currentHash||hashFile(this.get(k))!==restore.currentHash))throw Error('当前数据已变化，请重新预检')
    const old=db.prepare('SELECT hash,length(content) AS size FROM vault WHERE space=?').all(k)
    const keep=new Set()

@@ -12,7 +12,7 @@ for(let demo of [true,false]){
  E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
  E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
  const run=()=>{while(events.length)events.shift()()}
- for(const f of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js'])A.run(fs.readFileSync(f,'utf8'))
+ for(const f of ['vendor/sax.js','workbook.js','aoa.js','input.js','app.js','fusion.js'])A.run(fs.readFileSync(f,'utf8'))
  A.get('engineering').child.contentWindow=E
  runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
  console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)

@@ -23,7 +23,7 @@ try{
  db.set(key,JSON.stringify({data:[sample,{...sample,id:'no-time',clock:''},{...sample,id:'done',status:'已完成',done:'2026-12-22'}]}))
  db.db.close();db=new Store(root)
  assert(db.list().some(x=>x.type==='upgrade'))
- run(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'))
+ run(fs.readFileSync(path.join(__dirname,'input.js'),'utf8'));run(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'))
  assert(!on());assert(!notices.length)
  time+=5000;events.tick()
  assert(on());assert.match(get('deadlineDialog').innerHTML,/陈明/);assert.match(get('deadlineDialog').innerHTML,/核实 SAP 科目映射/)

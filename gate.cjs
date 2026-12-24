@@ -1,4 +1,5 @@
 'use strict'
+const Input=require('./input.js')
 const Finance=require('./finance.js'), Angola=require('./aoa.js')
 const norm=v=>String(v??'').normalize('NFKC').trim().toLowerCase()
 const key=(...v)=>JSON.stringify(v.map(norm))
@@ -23,14 +24,14 @@ function ledgers(batches=[]){
    if(b.kind===1){
     if(!norm(r.voucher)||!norm(r.line))fail('凭证字号或行号缺失')
     if(r.voucherDate&&(!/^\d{4}-\d\d-\d\d$/.test(r.voucherDate)||r.voucherDate.slice(0,7)!==r.period||!Number.isFinite(Date.parse(r.voucherDate))||new Date(r.voucherDate).toISOString().slice(0,10)!==r.voucherDate))fail('凭证日期与期间不符')
-    const id=key(r.company,r.period,r.voucher,norm(r.line).replace(/^0+(?=\d+$)/,''))
+    const id=Input.ledgerKey(r,1)
     if(ids.has(id))fail('凭证行号重复')
     ids.add(id)
     if(!!d===!!c)fail('凭证借贷方向异常')
     const group=key(r.company,r.period,r.voucher,r.currency)
     sums.set(group,(sums.get(group)||0n)+d-c)
    }else{
-    const id=key(r.company,r.period,r.code,r.currency,r.dept,r.partner,r.aux)
+    const id=Input.ledgerKey(r,2)
     if(ids.has(id))fail('科目余额重复')
     ids.add(id)
     if(['opening','debit','credit','closing'].some(k=>!norm(r[k])))fail('余额表须填期初、借方、贷方及期末，零值请填 0')
@@ -61,14 +62,9 @@ function ledgers(batches=[]){
 }
 function validate(next,previous={}){
  Finance.check(next.engineering||{},previous.engineering||{})
- for(const r of next.engineering?.progress||[]){
-  if(r.confirmStatus==='已确认'&&(!r.confirmBy?.trim()||!r.confirmDate))throw Error('已确认进度缺少复核人或日期')
-  for(const [amount,base,book] of [['planAmount','planAmountAOA'],['actualAmount','actualAmountAOA'],['bookAmount','bookAmountAOA',true]]){
-   if(r[amount]==null&&r[base]==null)continue
-   const currency=book?r.bookCurrency:r.currency,fxRate=book?r.bookFxRate:r.fxRate
-   const total=Finance.progressLine({amount:r[amount]??0,currency,fxRate}).aoa
-   if(r[base]!=null&&Finance.fixed(r[base])!==BigInt(total)*100n)throw Error('进度折算金额与原币、汇率不符，请人工复核')
-  }
+ for(const k of Object.keys(Input.labels))for(const r of next.engineering?.[k]||[]){
+  const result=Input.inspect(Finance,k,r)
+  if(result.level==='error')throw Error(result.message+' · '+r.id)
  }
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
  const unchanged=same(next.batches,previous.batches)&&same(next.engineering,previous.engineering)
@@ -94,7 +90,7 @@ function validate(next,previous={}){
 }
 const financial=t=>t&&(t.book||t.opening||t.closing||t.debit||t.credit)
 function changes(next,prev,source){
- const lines=[]
+ const lines=Input.duplicates(next.engineering||{},prev.engineering||{}).concat(Input.ledgerWarnings(next,prev))
  for(const k of ['batches','contracts','payments','payables','progress','allocations','cip','transfers','assets','assetChanges','data']){
   const list=v=>(['batches','data'].includes(k)?v[k]:v.engineering?.[k])||[]
   const a=list(prev),b=list(next)

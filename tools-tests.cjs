@@ -18,7 +18,7 @@ const ctx=vm.createContext({document:{getElementById:get,addEventListener(){}},c
 const run=s=>vm.runInContext(s,ctx)
 const eq=(s,expected)=>assert.deepEqual(JSON.parse(JSON.stringify(run(s))),expected,s)
 async function test(){
- run(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'))
+ run(fs.readFileSync(path.join(__dirname,'input.js'),'utf8'));run(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'))
  run(`const mk=(id,due,done='',module='台账归集')=>({id,due,done,module,created:'2024-01-01',title:'检查'+id,owner:'主管',priority:'中',status:done?'已完成':'待开始'})
  const items=[mk('1','2024-02-23'),mk('2','2024-02-29'),mk('3','2024-02-22','2024-02-23'),mk('4','2024-01-03'),mk('5',''),mk('6','2024-03-06'),mk('7','2024-02-20','','会议纪要')]
  const work=checklist('2024-02',items,[],'2024-02-26')`)

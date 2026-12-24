@@ -5,7 +5,7 @@ try{
 const els={},get=id=>els[id]??={showModal(){},close(){}}
 const c=vm.createContext({document:{getElementById:get},crypto,alert:msg=>{throw Error(msg)},confirm:()=>true,setInterval(){},FormData:class extends Map{constructor(form){super(form?.values||[['title','测试事项'],['status','进行中']])}},desk:(op,k,v)=>op==='info'?{items:s.list()}:op==='read'?s.get(k):s.set(k,v)})
 const run=src=>vm.runInContext(src,c)
-run(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'))
+run(fs.readFileSync(path.join(__dirname,'input.js'),'utf8'));run(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'))
 run("edit();$('editor').oninput()")
 assert.equal(JSON.parse(s.get(key)).draft.title,'测试事项')
 run("for(let i=0;i<10;i++){edit();$('editor').onsubmit({preventDefault(){}})}; change(0,2);f.status='已完成'")

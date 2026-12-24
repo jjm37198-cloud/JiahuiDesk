@@ -526,10 +526,11 @@ function switchFields(form,r){
 function recalc(form){
  const el=form.elements
  if(!el?.book||!el.actual||!el.diff)return
- for(const control of [el.book,el.actual]){
-  control.setCustomValidity(control.value.trim()!==''&&cents(control.value)===null?'请输入金额，最多保留两位小数，不加千位分隔符。':'')
- }
- const diff=difference(el.book.value,el.actual.value)
+ const values=[el.book,el.actual].map(control=>{
+  try{const value=control.value.trim()?excelAmount(control.value):'';control.setCustomValidity('');return value}
+  catch(e){control.setCustomValidity(e.message);return ''}
+ })
+ const diff=difference(...values)
  el.diff.readOnly=diff!==''
  if(diff!==''||el.diff.dataset.calculated==='1')el.diff.value=diff
  el.diff.dataset.calculated=diff!==''?'1':'0'
@@ -565,7 +566,9 @@ form.oninput=e=>{
 }
 $('cancel').onclick=()=>{const pending=draft;draft=null;if(save(undefined,()=>{draft=pending}))p.close()}
 if(r.id)$('del').onclick=()=>{if(confirm('确认删除此事项？系统会先创建备份。')){if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，已取消删除：'+e.message);return}}const original=data,pending=draft;data=data.filter(x=>x.id!==r.id);draft=null;if(save(undefined,()=>{data=original;draft=pending}))p.close()}}
-form.onsubmit=e=>{e.preventDefault();recalc(form);let x=read();x.project=(x.project||'').trim();let idx=data.findIndex(y=>y.id===x.id),s=x.status;
+form.onsubmit=e=>{e.preventDefault();recalc(form);let x=read();
+ try{for(const k of moneyKeys)if(x[k])x[k]=excelAmount(x[k]);if(x.currency)x.currency=DataInput.currency(x.currency)}catch(err){alert(err.message);return}
+ x.project=(x.project||'').trim();let idx=data.findIndex(y=>y.id===x.id),s=x.status;
  if(s===states[2]&&!data[idx]?.done&&(needsReview(data[idx]||x)||waiting(data[idx]||x)||exception(data[idx]||x)||needsReview(x)||waiting(x)||exception(x))){
   alert('有待复核、跟进或未结差异。请先保存为进行中，再从首页的「全部事项」办理并记录结果。');return
  }
@@ -774,6 +777,7 @@ function excelAmount(v){
  let s=String(v).normalize('NFKC').trim().replace(/^[¥￥]/,'').replace(/^\((.+)\)$/,'-$1')
  if(/^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s))s=s.replaceAll(',','')
  if(/^[-+]?\d+\.\d{2}0+$/.test(s))s=s.replace(/(\.\d\d)0+$/,'$1')
+ s=DataInput.decimal(s)
  if(cents(s)==null||s.length>25)throw Error('需填写数字，最多两位小数')
  return difference('0',s)
 }
@@ -790,8 +794,8 @@ function parseDate14(value,period=false,from1904=false){
  throw Error(period?'请用 YYYY-MM':'日期无效，请用 YYYY-MM-DD')
 }
 function importKey(t,kind){
- const cols=kind===0?(t.ext?['ext']:['title','module','owner','due','period','project','partner','company','voucher','code']):
-  kind===1?['company','period','voucher','line']:['company','period','code','currency','dept','partner','aux']
+ if(kind===1||kind===2)return DataInput.ledgerKey(t,kind)
+ const cols=t.ext?['ext']:['title','module','owner','due','period','project','partner','company','voucher','code']
  return JSON.stringify([kind,...cols.map(k=>normalized(String(t[k]||'')))])
 }
 function toRecord(row,kind,map,from1904=false){
@@ -815,8 +819,7 @@ function toRecord(row,kind,map,from1904=false){
  if(kind===1&&!t.period&&t.voucherDate)t.period=t.voucherDate.slice(0,7)
  for(const k of required14[kind])if(!t[k])throw Error('缺少'+labels14[k])
  if(kind||t.book||t.actual){
-  const cur=(t.currency||'').trim().toUpperCase()
-  t.currency=({人民币:'CNY',RMB:'CNY',美元:'USD',欧元:'EUR',宽扎:'AOA',KZ:'AOA'})[cur]||cur
+  t.currency=DataInput.currency(t.currency)
   if(!['USD','CNY','EUR','AOA'].includes(t.currency))throw Error('币种缺失或不支持，请人工复核')
  }
  if(kind>0){
@@ -882,7 +885,7 @@ function precheck(input){
  if(kind===1){
   const totals=new Map()
   for(const r of ok){
-   const key=JSON.stringify([r.company,r.period,r.voucher,r.currency])
+   const key=JSON.stringify([r.company,r.period,r.voucher,r.currency].map(normalized))
    const d=cents(r.debit||0),c=cents(r.credit||0)
    if(!!d===!!c)throw Error('凭证借贷方向异常 '+r.voucher)
    totals.set(key,(totals.get(key)||0n)+d-c)

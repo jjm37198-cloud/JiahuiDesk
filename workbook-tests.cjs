@@ -7,7 +7,7 @@ const k='deskV1',el={},get=id=>el[id]??={showModal(){this.open=true},close(){thi
 const ctx=vm.createContext({document:{getElementById:get},crypto,WorkbookIO,console,alert:m=>{throw Error(m)},confirm:()=>true,setInterval(){},FormData:class extends Map{constructor(f){super(f?.values||[])}},
  desk:(op,key,v)=>{switch(op){case 'read':return db.get(key);case 'write':return db.set(key,v);case 'manual':return db.copy('manual');case 'info':return {items:db.list()};default:throw Error(op)}}})
 const run=s=>vm.runInContext(s,ctx)
-const js=fs.readFileSync(path.join(__dirname,'app.js'),'utf8')
+const js=fs.readFileSync(path.join(__dirname,'input.js'),'utf8')+'\n;'+fs.readFileSync(path.join(__dirname,'app.js'),'utf8')
 function assertEq(src,value){assert.deepEqual(JSON.parse(JSON.stringify(run(src))),value,src)}
 function generated(src){return WorkbookIO.workbook(JSON.parse(JSON.stringify(run(src))))}
 async function loadInput(buffer,name,sheet){

@@ -14,7 +14,7 @@ for(let demo of [true,false]){
  const run=()=>{while(events.length)events.shift()()}
  const ui={}
  A.document.addEventListener=(name,fn)=>ui[name]=fn
- for(const f of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js','ui-events.js'])A.run(fs.readFileSync(f,'utf8'))
+ for(const f of ['vendor/sax.js','workbook.js','aoa.js','input.js','app.js','fusion.js','ui-events.js'])A.run(fs.readFileSync(f,'utf8'))
  A.get('engineering').child.contentWindow=E
  runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
  const dispatch=(event,action,value)=>ui[event]({target:{closest:()=>({value,getAttribute:()=>action})}})
@@ -33,6 +33,7 @@ for(let demo of [true,false]){
  A.run('data=oldRows;download=originalDownload;f={}')
  assert.throws(()=>dispatch('click','constructor()'),/未注册/)
  dispatch('click',"jump('home')")
+ if(demo)require('./gate.cjs').validate({data:[],engineering:JSON.parse(E.run('JSON.stringify(DB)'))})
  console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)
  if(!demo){
   const home=()=>A.get('fh').innerHTML
@@ -119,6 +120,40 @@ if(!demo){
  wireProgressFields()
  for(const k of Object.keys(Finance.progressFields(imported7)))assert.equal(Number($('#f_'+k,$('#modalBody')).value),imported7[k],k)
  IMPORT=savedImport
+ const input8={projectId:'p',payee:'Vendor',amount:' 2.01 ',currency:'美元',fxRate:'950',status:'已付清',payDate:'2026/12/1'}
+ const manual8=prepareBusinessRow('payments',input8)
+ const confirm8=confirmBox
+ confirmBox=()=>false
+ appendBusinessJSON(JSON.stringify({entity:'payments',rows:[input8]}))
+ assert.equal(DB.payments.length,0)
+ confirmBox=confirm8
+ appendBusinessJSON(JSON.stringify({entity:'payments',rows:[{id:'json8',...input8}]}))
+ const json8=DB.payments.shift()
+ assert.equal(json8.id,'json8')
+ for(const k of Object.keys(manual8))assert.equal(json8[k],manual8[k],k)
+ assert.equal(json8.amountAOA,1909.5)
+ const grid8={...input8,projectId:'Project'}
+ const tab8=String.fromCharCode(9)
+ IMPORT={entKey:'payments',map:Object.fromEntries(Object.keys(grid8).map((k,i)=>[k,i])),rows:pasteGrid(Object.values(grid8).join(tab8))}
+ commitImport()
+ const pasted8=DB.payments.shift()
+ for(const k of Object.keys(manual8))assert.equal(pasted8[k],manual8[k],k)
+ const wb8=XLSX.utils.book_new()
+ XLSX.utils.book_append_sheet(wb8,XLSX.utils.aoa_to_sheet([['所属项目','收款方','付款金额','付款币种','汇率','付款状态','付款日期'],['Project','Vendor',2.01,'美元',950,'已付清','2026/12/1']]),'付款')
+ IMPORT={entKey:'payments',sheet:0,wb:XLSX.read(XLSX.write(wb8,{type:'array',bookType:'xlsx'}),{type:'array',cellNF:true})}
+ selectSheet();commitImport()
+ const excel8=DB.payments.shift()
+ assert(excel8,$('#impIssues').textContent)
+ for(const k of Object.keys(manual8))assert.equal(excel8[k],manual8[k],k)
+ const old8=JSON.stringify(DB)
+ appendBusinessJSON(JSON.stringify({entity:'payments',rows:[input8,{...input8,amountAOA:1909},{...input8,payDate:'2026/02/29'}]}))
+ assert.equal(JSON.stringify(DB),old8)
+ assert(lastInputIssues.includes('源行 2')&&lastInputIssues.includes('源行 3'))
+ assert.throws(()=>appendBusinessJSON(JSON.stringify({data:[],engineering:DB})),/追加/)
+ assert.throws(()=>appendBusinessJSON(JSON.stringify({entity:'payments',rows:[{...input8,id:'a'},{...input8,id:'a'}]})),/编号/)
+ assert.equal(JSON.stringify(DB),old8)
+ IMPORT=savedImport
+ console.log('PASS Beta8 engineering form, XLSX, paste and JSON parity, cancellation and invalid batch rollback')
  const snap=JSON.stringify(DB)
  IMPORT.rows.unshift(['Other','Project','HT-B','USD',200,'2026-10-01'])
  commitImport();assert.equal(JSON.stringify(DB),snap)
@@ -235,7 +270,7 @@ if(!demo){
  E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
  E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
  const flush=()=>{while(events.length)events.shift()()}
- for(const file of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js'])A.run(fs.readFileSync(file,'utf8'))
+ for(const file of ['vendor/sax.js','workbook.js','aoa.js','input.js','app.js','fusion.js'])A.run(fs.readFileSync(file,'utf8'))
  A.get('engineering').child.contentWindow=E
  runHtml(E,fs.readFileSync('engineering.html','utf8'));flush()
  A.FormData=class extends Map{constructor(){super([['title','保留输入'],['status','进行中'],['module','账务审核']])}}

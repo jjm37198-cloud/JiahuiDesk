@@ -22,7 +22,7 @@ app.whenReady().then(async()=>{
  store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial18',source,()=>dialog.showMessageBoxSync({message:'复制已有数据到独立试用库？',detail:'来源：'+source+'。仅复制数据库及库内附件，之后两份数据互不影响。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
 
  if(!smoke)store.review=(items,source)=>dialog.showMessageBoxSync(win,{
-  type:'warning',title:'财务数据复核',message:source+' · '+items.length+' 项变动',
+  type:'warning',title:'财务数据复核',message:source+' · '+items.length+' 项复核'+(items.some(x=>x.startsWith('疑似重复'))?'（含疑似重复，请先核实）':''),
   detail:items.slice(0,6).map(s=>s.slice(0,120)).join('\n')+(items.length>6?'\n其余 '+(items.length-6)+' 项请返回预览核查。':'')+'\n请核对来源、金额、币种、合同及批次范围。未核对请取消。',
   buttons:['取消，返回检查','我已核对，确认保存'],defaultId:0,cancelId:0
  })===1
