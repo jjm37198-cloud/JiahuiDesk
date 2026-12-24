@@ -74,7 +74,7 @@ async function main(){
  const readback=await WorkbookIO.openWorkbook(report,'report.xlsx')
  assert.equal(readback.names.length,8)
  assert.equal((await readback.rows(3))[1].cells[2].text,'320.5')
- const csv=Buffer.from('\uFEFF标题,截止时间,经办人,优先级,外部编号,账面金额,实际金额,备注\r\n"甲,乙",2025/2/28,林悦,中,A,"1,200.30",1200,"前行\n后行"\r\n甲,2025/2/30,林悦,中,B,,,\r\n甲,2025/2/28,林悦,中,A,,,\r\n丙,2025/2/28,陈明,高,CC,12.113,11,')
+ const csv=Buffer.from('\uFEFF标题,截止时间,经办人,优先级,外部编号,账面金额,实际金额,币种,备注\r\n"甲,乙",2025/2/28,林悦,中,A,"1,200.30",1200,USD,"前行\n后行"\r\n甲,2025/2/30,林悦,中,B,,,\r\n甲,2025/2/28,林悦,中,A,,,\r\n丙,2025/2/28,陈明,高,CC,12.113,11,')
  await loadInput(csv,'工作.csv')
  assertEq('[importState.info.ok.length,importState.info.repeated,importState.info.problems.length]',[1,1,3])
  assertEq('importState.info.ok[0].diff','-0.30')

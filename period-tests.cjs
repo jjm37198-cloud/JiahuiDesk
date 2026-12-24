@@ -30,6 +30,12 @@ async function main(){
  run("aoPair=JSON.parse(JSON.stringify(aoPair));aoPair[1].records[0].drBase=String(+aoPair[1].records[0].drBase+1);aoPreview();aoCommit()")
  assert.equal(run('aoResult.filter(x=>x[4]!=="一致").length'),1)
  assert.equal(run('aoResult[0][12]'),'-1.00')
+ assert.equal(run('batches.length'),2)
+ assert.match(run('aoMsg'),/异常/)
+ run(`aoHistory(0);aoRead=false;aoPair=JSON.parse(JSON.stringify(aoPair))
+ const revised=aoPair[1].records.at(-1),rawRow=JSON.parse(revised.source)
+ rawRow[10]=revised.summary=revised.summary+'（复核）';revised.source=JSON.stringify(rawRow)
+ aoPreview();aoCommit()`)
  assert.equal(run('batches.length'),4)
  for(const i of [0,1]){
   const sheet=JSON.parse(JSON.stringify(sample[i]).replaceAll('2026-11','2026-12'))
@@ -40,7 +46,7 @@ async function main(){
  run('aoCommit();load()')
  db.db.close();db=new Store(dir);run('load()')
  assert.equal(run('batches.length'),6)
- for(const [i,end,rev,num,bad] of [[0,'2026-12',1,8,0],[2,'2026-11',2,n,1],[4,'2026-11',1,n,0]]){
+ for(const [i,end,rev,num,bad] of [[0,'2026-12',1,8,0],[2,'2026-11',2,n,0],[4,'2026-11',1,n,0]]){
   run('aoHistory('+i+')')
   assert.equal(run('aoPair[0].end'),end);assert.equal(run('aoPair[1].revision'),rev)
   assert.equal(run('aoResult.length'),num)

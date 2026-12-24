@@ -20,7 +20,7 @@ try{
  reject(e=>e.projects.push({id:1},{id:'1'}),/编号/)
  reject(e=>e.progress=['a','b'].map(id=>({id,month:'2026-01',projectId:'p',stage:'工程'})),/同月/)
  for(const k of ['projects','suppliers','contracts'])reject(e=>e[k]=[],/引用/)
- reject((e,v)=>v.batches=[{id:'b',kind:1,name:'修订',sheet:'明细',date:'2026-12-01',time:'12:00',count:2,records:[{code:'2202',period:'2026-12',line:'1',voucher:'记1',debit:'100'},{code:'1002',period:'2026-12',line:'2',voucher:'记1',credit:'99.99'}]}],/借贷不平/)
+ reject((e,v)=>v.batches=[{id:'b',kind:1,name:'修订',sheet:'明细',date:'2026-12-01',time:'12:00',count:2,records:[{code:'2202',period:'2026-12',company:'测试',currency:'AOA',line:'1',voucher:'记1',debit:'100'},{code:'1002',period:'2026-12',company:'测试',currency:'AOA',line:'2',voucher:'记1',credit:'99.99'}]}],/借贷不平/)
  const doc={id:'d',title:'凭证',filename:'凭证.pdf',size:2,category:'财务',tags:'',note:'',link:'',hash:'a'.repeat(64),updated:'2026-11-30',star:true}
  assert.throws(()=>db.preview(JSON.stringify({...initial,docs:[doc]})),/凭证.pdf/)
  const assets=[{id:'a',cardNo:'A',originalValue:150}],changes=[{id:'u',cardNo:'A',applied:true}]

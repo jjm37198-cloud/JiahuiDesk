@@ -47,6 +47,7 @@ for(let demo of [true,false]){
   assert(!home().includes('应付到期核查')&&home().includes('待核销 0'))
   A.run('engineering=undefined;data=[]')
  }
+ A.jump('center');run();assert(A.get('fh').innerHTML.includes('当前库检查'))
  A.jump('audit');assert(A.get('fh').innerHTML.includes('导出筛选日志'))
  for(let k of 'dashboard projects documents progress payments payables cip transfer assets assetChanges suppliers projectSuppliers contracts data risk home'.split(' ')){A.jump(k);run()}
  if(demo){A.assign(0);A.get('editor').onsubmit({preventDefault(){}});A.jump('risk');assert(A.get('fh').innerHTML.includes('查看待办'))}
@@ -104,6 +105,10 @@ if(!demo){
  assert(badRow('payments',{currency:'USD',fxRate:0,amount:2}))
  DB.payables=[];DB.payments=[]
  IMPORT={entKey:'payables',map:{supplierId:0,projectId:1,contractId:2,currency:3,amount:4,confirmDate:5},rows:[['Vendor','Project','HT-A','USD',100,'2026-10-01']],autoCreate:true}
+ const realSave=saveState
+ saveState=(protect,source,receipt)=>{if(receipt)entityCommit.finish(false)}
+ commitImport();assert.equal(DB.payables.length,0)
+ saveState=(protect,source,receipt)=>{if(receipt)entityCommit.finish(true)}
  commitImport();assert.equal(DB.payables.length,1);assert.equal(DB.payables[0].contractId,'A')
  const snap=JSON.stringify(DB)
  IMPORT.rows.unshift(['Other','Project','HT-B','USD',200,'2026-10-01'])
@@ -118,7 +123,7 @@ if(!demo){
  assert.equal(IMPORT.rows[0][2],'2024-01-01')
  assert.equal(IMPORT.rows[0][1],'123.45')
  assert.equal(IMPORT.rows[0][0],'003')
- const headings=['流水号','合同编号','应付金额','发票号']
+ const headings=['流水号','合同编号','应付金额','发票号','应付确认币种(原币)']
  const grid=[['11月汇总'],headings,['001','HT-A','121.55','A1']]
  IMPORT={entKey:'payables'}
  prepareGrid(grid)
@@ -127,11 +132,14 @@ if(!demo){
  assert.equal(IMPORT.map.contractId,1)
  IMPORT.identity=0
  commitImport()
+ assert.equal(DB.payables[0].amount,100)
+ grid[2].push('USD')
+ prepareGrid(grid);IMPORT.identity=0;commitImport()
  assert.equal(DB.payables[0].amount,121.55)
  assert.equal(DB.payables[0].currency,'USD')
  assert.equal(DB.payables[0].supplierId,'s')
  const count=DB.payables.length
- grid.push(['002','HT-A','125','A2'])
+ grid.push(['002','HT-A','125','A2','USD'])
  prepareGrid(grid)
  assert(IMPORT.reused);assert.equal(IMPORT.identity,-1);IMPORT.identity=0
  commitImport()
@@ -139,7 +147,7 @@ if(!demo){
  commitImport()
  assert.equal(DB.payables.length,count+1)
  grid[2][2]='88'
- grid.push(['003','HT-A','126','A3'])
+ grid.push(['003','HT-A','126','A3','USD'])
  prepareGrid(grid);IMPORT.identity=0;commitImport()
  assert.equal(DB.payables.length,count+1)
  assert($('#impIssues').textContent.includes('121.55 → 88'))
@@ -169,6 +177,7 @@ if(!demo){
  assert($('#impIssues').textContent.includes('人工复核'))
  IMPORT.ignored.add(1);IMPORT.map.amount=2;commitImport()
  assert.equal(DB.payments[0].amount,100)
+ saveState=realSave
  console.log('PASS Excel layout, contract lookup, append, unchanged, changed and paste')
  DB.assets=[{id:'01',cardNo:'01',originalValue:100,accumulatedDepreciation:20}]
  DB.assetChanges=[{id:'c',changeType:'卡片拆分',cardNo:'01',newCardNo:'02',afterValue:150}]

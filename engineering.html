@@ -834,7 +834,7 @@ const ENTITIES = {
       {k:'projectId',l:'所属项目',t:'ref',ref:'projects',req:true,list:true},
       {k:'category',l:'构成类别',t:'select',o:CIP_CATS,req:true,list:true,tag:'cip'},
       {k:'description',l:'摘要说明',t:'text',list:true},
-      {k:'currency',l:'确认币种(默认宽扎)',t:'select',o:CURRENCIES,req:true,list:true,tag:'currency',def:'AOA'},
+      {k:'currency',l:'确认币种',t:'select',o:CURRENCIES,req:true,list:true,tag:'currency',def:'AOA'},
       {k:'taxMode',l:'金额口径',t:'select',o:TAX_MODES,def:'不含税',list:true,tag:'tax',hint:'在建工程按不含税确认；如填含税金额请选含税并填税率'},
       {k:'taxRate',l:'税率(%)',t:'number',num:true,def:13,hint:'如 13 表示 13%；不含税可留空'},
       {k:'amount',l:'确认金额(按所选币种)',t:'number',req:true,num:true,list:true,hint:'按上方金额口径填写；账面归集统一用不含税金额'},
@@ -1508,7 +1508,7 @@ function progressCell(v,book){
 
 /* ---------- 动态表单 ---------- */
 function fieldInput(f,val){
-  const v=(val==null||val==='')?(f.def||''):val;
+  const v=(val==null||val==='')?(f.tag==='currency'?'':f.def||''):val;
   const id='f_'+f.k;
   let inner='';
   switch(f.t){
@@ -1652,6 +1652,10 @@ function wireProgressFields(){
     .concat(rec.id?[]:[rec]);
   let lock=false;
   const calc=()=>{
+    if(!val(curSel)||!val(bcurSel)||val(curSel)!=='AOA'&&!(num(rateEl)>0)||val(bcurSel)!=='AOA'&&!(num(brateEl)>0)){
+      for(const field of [planAoa,planNetAoa,actualAoa,bookAoa])if(field)field.value=''
+      return
+    }
     const rec=readRec(),st=progressStats(rec,listFor(rec));
     const netPlan=netOf(rec.planAmount,rec.taxMode,rec.taxRate);
     const actTax=rec.actualTaxBasis==='含税确认'?'含税':'不含税';
@@ -1675,6 +1679,7 @@ function wireProgressFields(){
   // 手改百分比：先算目标累计数，再扣掉此前月份累计，反算本条应录金额
   const fromPct=which=>{
     if(lock)return;
+    if(!val(curSel)||!val(bcurSel)||val(curSel)!=='AOA'&&!(num(rateEl)>0)||val(bcurSel)!=='AOA'&&!(num(brateEl)>0))return toast('请先选定币种并输入汇率','err')
     const rec=readRec();
     lock=true;
     if(which==='plan'&&planPct&&planAmt&&budget()>0){
@@ -1703,7 +1708,7 @@ function wireProgressFields(){
   };
   const wireCur=(sel,rate)=>{
     if(!sel)return;
-    sel.onchange=()=>{if(rate)rate.value=sel.value==='AOA'?1:curMeta(sel.value).defaultRate;calc()};
+    sel.onchange=()=>{if(rate)rate.value=sel.value==='AOA'?1:'';calc()};
   };
   wireCur(curSel,rateEl);wireCur(bcurSel,brateEl);
   [planAmt,actualAmt,bookAmt,rateEl,brateEl,monthEl,modeSel,taxSel,taxRateEl,actTaxSel,bookTaxSel].forEach(e=>{
@@ -1716,8 +1721,8 @@ function wireProgressFields(){
   if(!window.__editingRec){
     if(monthEl&&!monthEl.value)monthEl.value=today().slice(0,7);
     const cd=el('confirmDate');if(cd&&!cd.value)cd.value=today();
-    if(rateEl&&rateEl.value==='')rateEl.value=curSel&&curSel.value==='AOA'?1:curMeta(curSel?curSel.value:'CNY').defaultRate;
-    if(brateEl&&brateEl.value==='')brateEl.value=bcurSel&&bcurSel.value!=='AOA'?curMeta(bcurSel.value).defaultRate:1;
+    if(rateEl&&rateEl.value==='')rateEl.value=curSel&&curSel.value==='AOA'?1:'';
+    if(brateEl&&brateEl.value==='')brateEl.value=bcurSel&&bcurSel.value==='AOA'?1:'';
   }
   calc();
 }
@@ -1745,7 +1750,8 @@ function wireFxFields(){
   const netEl=$('#f_amountNet',body), netAoaEl=$('#f_amountNetAOA',body);
   const calc=()=>{
     const cur=curSel?curSel.value:'AOA';
-    const rate=rateEl&&rateEl.value!==''?Number(rateEl.value):curMeta(cur).defaultRate;
+    const rate=rateEl&&rateEl.value!==''?Number(rateEl.value):0;
+    if(!cur||cur!=='AOA'&&!(rate>0)){for(const field of [aoaEl,glEl,netAoaEl])if(field)field.value='';return}
     const amt=amtEl&&amtEl.value!==''?Number(amtEl.value):0;
     if(aoaEl)aoaEl.value=fxRounded(amt,cur==='AOA'?1:rate)/100;
     if(glEl&&crEl){
@@ -1761,7 +1767,7 @@ function wireFxFields(){
     }
   };
   if(curSel)curSel.onchange=()=>{
-    if(rateEl)rateEl.value=curSel.value==='AOA'?1:curMeta(curSel.value).defaultRate;
+    if(rateEl)rateEl.value=curSel.value==='AOA'?1:'';
     calc();
   };
   [rateEl,amtEl,crEl,taxRateEl].forEach(el=>{if(el)el.oninput=calc});
@@ -1771,15 +1777,15 @@ function wireFxFields(){
     if(contractSel.value==='__NEW__'){onContractRefChange(contractSel);return}
     const cb=body.querySelector('[data-newfor="contractId"]');if(cb)cb.style.display='none';
     const c=DB.contracts.find(x=>x.id===contractSel.value);if(!c)return;
-    if(curSel){curSel.value=c.currency||'CNY';if(curSel.onchange)curSel.onchange()}
-    if(crEl&&crEl.value==='')crEl.value=c.fxRate||fxRateOf(c.currency);
+    if(curSel){curSel.value=c.currency||'';if(curSel.onchange)curSel.onchange()}
+    if(crEl&&crEl.value==='')crEl.value=c.fxRate||(c.currency==='AOA'?1:'');
     const invCur=$('#f_invoiceCurrency',body);
-    if(invCur&&!invCur.value)invCur.value=c.currency||'CNY';
+    if(invCur&&!invCur.value)invCur.value=c.currency||'';
     calc();
   };
-  // 新增记录时给出示例默认汇率，用户可按实际即期汇率修改
+  // 外币汇率由本人填写
   if(!window.__editingRec&&rateEl&&curSel&&rateEl.value===''){
-    rateEl.value=curSel.value==='AOA'?1:curMeta(curSel.value).defaultRate;
+    rateEl.value=curSel.value==='AOA'?1:'';
     calc();
   }
   // 付款：选择供应商后自动带出收款方；未选择时按收款方名称尝试匹配
@@ -3173,7 +3179,7 @@ function showImportModal(){
         '<label class="field"><span>导入到</span><select id="impEnt">'+Object.keys(ENTITIES).map(k=>'<option value="'+k+'"'+(IMPORT.entKey===k?' selected':'')+'>'+ENTITIES[k].title+'台账</option>').join('')+'</select></label>'+
         '<div class="dropzone" id="impDrop"><div class="ico">▤</div><b>点击选择或拖入表格文件</b><small id="impFileName">'+esc(IMPORT.file?.name||'尚未选择文件')+'</small></div>'+
         '<label class="field">或从 Excel 复制含表头的区域，按 Ctrl + V 粘贴（优先使用粘贴内容）<textarea id="impPaste" rows="4">'+esc(IMPORT.paste||'')+'</textarea></label><label class="field">表头行号（留空自动识别）<input type="number" min="1" id="impLine" value="'+esc(IMPORT.line||'')+'"></label>'+
-        '<label class="checkbox-row" style="margin-top:12px"><label><input type="checkbox" id="impAutoCreate"'+(IMPORT.autoCreate?' checked':'')+'> 表格中出现的新项目 / 供应商自动建档</label></label>',
+        '<label class="checkbox-row" style="margin-top:12px"><label><input type="checkbox" disabled id="impAutoCreate"'+(IMPORT.autoCreate?' checked':'')+'> 新项目或供应商须先人工建档</label></label>',
       buttons:[{t:'取消',c:'btn',act:'cancel'},{t:'下一步：识别字段',c:'btn btn-primary',onClick:parseImportFile}]});
     $('#impDrop').onclick=()=>$('#impFileInput').click();
     const fi=document.createElement('input');fi.type='file';fi.id='impFileInput';fi.accept='.xlsx,.xls,.csv';fi.style.display='none';
@@ -3377,13 +3383,6 @@ function findOrCreateRef(ent,val){
   if(choices.length>1)return null
   let found=choices[0]
 
-  if(!found&&IMPORT.autoCreate&&['projects','suppliers'].includes(ent)){
-    found={id:uid(),name:String(val).trim()};
-    if(ent==='projects')Object.assign(found,{type:'日常项目',status:'前期筹备',parentId:'',budget:0,code:''});
-    if(ent==='suppliers')Object.assign(found,{type:'服务',code:'',contact:'',phone:''});
-    if(ent==='contracts')Object.assign(found,{amount:0,status:'履行中'});
-    DB[ent].push(found);
-  }
   cache[key]=found?found.id:null;
   return found?found.id:null;
 }
@@ -3399,7 +3398,19 @@ function importKeyQA(k,r){
  const fields={payments:'projectId supplierId contractId payee currency amount payDate invoiceNo payType',payables:'projectId supplierId contractId currency amount confirmDate invoiceNo',contracts:'projectId supplierId contractNo name',projects:'parentId code name',suppliers:'code name',progress:'projectId stage taskName month',assets:'cardNo'}[k]
  return JSON.stringify(fields?fields.split(' ').map(f=>String(r[f]??'').trim()):Object.keys(r).filter(f=>f!=='id'&&f!=='excelSource').sort().map(f=>[f,r[f]]))
 }
+function submitGrid(before,message){
+ const mask=$('#modalMask'),receipt=uid()
+ mask.inert=true
+ entityCommit={receipt,finish(ok){
+  entityCommit=null;mask.inert=false
+  if(!ok){DB=before;refreshAll();reviewError('未保存，已回退。请复核原表后重试');return}
+  closeModal();refreshAll();toast(message)
+ }}
+ try{rememberGrid();saveState(true,'工程导入',receipt)}
+ catch(e){entityCommit.finish(false);throw e}
+}
 function commitImport(){
+ if(entityCommit)return
  const before=DB,original=IMPORT
  try{
   if(IMPORT.blocked)throw Error("隐藏行须人工复核")
@@ -3462,7 +3473,7 @@ else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=tr
    }
   }
  }
- if(['payments','payables','contracts','progress','cip'].includes(ek)&&!parseCell(row[IMPORT.map.currency])&&!(['payments','payables'].includes(ek)&&DB.contracts.some(c=>c.id===rec.contractId&&c.currency)))invalid=true
+ if(['payments','payables','contracts','progress','cip'].includes(ek)&&!parseCell(row[IMPORT.map.currency]))throw Error('请明确填写原币币种，不能从合同推断')
  if(ek==='payments'&&!PAY_STATUS.includes(parseCell(row[IMPORT.map.status])))invalid=true
  if(ek==='progress'&&(!monthOf(rec.month)||!parseCell(row[IMPORT.map.bookCurrency])||!AMOUNT_MODES.includes(rec.amountMode)||!parseCell(row[IMPORT.map.amountMode])))invalid=true
  const issue=badRow(ek,rec)
@@ -3498,9 +3509,7 @@ else if(f.t==='ref'){rec[f.k]=findOrCreateRef(f.ref,raw);if(!rec[f.k])invalid=tr
       rec.bookFxRate=fxRateOf(rec.bookCurrency,rec.bookFxRate);
       rec.month=monthOf(rec.month)||monthOf(rec.confirmDate)||monthOf(rec.actualEnd)||monthOf(rec.planEnd)||today().slice(0,7);
       rec.amountMode=matchOption(rec.amountMode||defaults.progress.amountMode,AMOUNT_MODES);
-rec.confirmDate=rec.confirmStatus==='已确认'?(toDate(rec.confirmDate)||today()):'';
-rec.confirmBy=rec.confirmStatus==='已确认'?(rec.confirmBy||'导入确认'):'';
-      rec.confirmBy=rec.confirmBy||'导入确认';
+if(rec.confirmStatus==='已确认'&&(!rec.confirmDate||!rec.confirmBy?.trim()))throw Error('已确认进度须提供确认日期和确认人')
       rec.taxMode=matchOption(rec.taxMode||defaults.progress.taxMode,TAX_MODES);
       if(rec.taxRate==null||rec.taxRate==='')rec.taxRate=DEFAULT_TAX_RATE;
       rec.actualTaxBasis=matchOption(rec.actualTaxBasis||defaults.progress.actualTaxBasis,['不含税确认','含税确认']);
@@ -3567,8 +3576,7 @@ if(['progress','cip','payments'].includes(ek)&&((rec.currency==='EUR'&&!(rec.fxR
  return reviewError(skip?'整批未写入，请复核 '+skip+' 条：'+problems.join('；'):'未写入记录')
  }
   if(ok&&['contracts','payments','projectSuppliers'].indexOf(IMPORT.entKey)>=0)matchAllSuppliers(false);
-  rememberGrid();saveState(true,'工程导入');closeModal();refreshAll();
-  toast('导入完成：成功 '+ok+' 条'+(skip?'，跳过 '+skip+' 条（必填项缺失）':''));
+  submitGrid(before,'导入完成：成功 '+ok+' 条'+(skip?'，跳过 '+skip+' 条（必填项缺失）':''));
 }
 /* 联合导入：一行同时建项目档案、供应商档案与项目供应商关联 */
 function commitPairImport(before){
@@ -3627,8 +3635,7 @@ function commitPairImport(before){
     ok++;
   });
   if(skip||!ok||!confirmBox('确认写入 '+ok+' 组关联？')){DB=before;IMPORT.created={};return toast('整批未写入，请检查项目名、供应商名及选择','err')}
-  rememberGrid();saveState(true,'工程导入');closeModal();refreshAll();
-  toast('联合导入完成：'+ok+' 组项目与供应商'+(skip?'，跳过 '+skip+' 行（缺项目名或供应商名）':''));
+  submitGrid(before,'联合导入完成：'+ok+' 组项目与供应商'+(skip?'，跳过 '+skip+' 行（缺项目名或供应商名）':''));
 }
 
 /* ---------- CSV 导出（当前视图筛选结果） ---------- */
@@ -3866,7 +3873,7 @@ function boot(initial,example){
 const saved=initial;DB=saved|| (example?seedDB():blankDB());if(!saved&&example)Object.assign(DB.progress[2],{confirmStatus:'待确认',confirmDate:'',confirmBy:''})
 
 
-  const migrated=migrateCurrency();
+  const migrated=!saved&&example&&migrateCurrency();
   const matched=!saved&&matchAllSuppliers();
   if(!saved&&example||migrated||matched)saveState(true);
   bindEvents();renderView();updateStorageInfo();

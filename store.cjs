@@ -1,19 +1,4 @@
-const Finance=require('./finance.js')
-function verifyVouchers(batches){
- const sums=new Map(),ids=new Set()
- for(const b of batches||[])if(!b.aoa&&b.kind===1)for(const r of b.records){
-  if(!r.voucher)continue
-  const key=JSON.stringify([r.company||'',r.period,r.voucher,r.currency||'CNY'].map(x=>x.trim().normalize('NFKC').toLowerCase()))
-  const id=JSON.stringify([key,r.line])
-  if(!r.line||ids.has(id))throw Error('凭证行号缺失或重复 '+r.voucher)
-  ids.add(id)
-  const signed=Finance.signed
-  const d=signed(r.debit),c=signed(r.credit)
-  if(!!d===!!c)throw Error('凭证借贷方向异常 '+r.voucher)
-  sums.set(key,(sums.get(key)||0n)+d-c)
- }
- for(const [k,n] of sums)if(n)throw Error('凭证借贷不平 '+k)
-}
+const gate=require('./gate.cjs')
 const audit=require('./audit.cjs')
 const {Snapshots,free}=require('./snapshots.cjs')
 const rows16=require('./schema.cjs')
@@ -109,7 +94,7 @@ function compareRelease(a,b){
  return x.map((v,i)=>v-y[i]).find(Boolean)||0
 }
 class Store{
- constructor(root,version='2.0.0-beta.5'){
+ constructor(root,version='2.0.0-beta.6'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -157,6 +142,10 @@ class Store{
   if(!['deskV1','exampleV1'].includes(space))return
   audit.start(this.db,space,operation).log('操作记录',operation,null,details)
  }
+ inspection(space){
+  try{gate.validate(JSON.parse(this.get(space)));return ''}
+  catch(e){return e.message}
+ }
  history(space,query){return audit.list(this.db,space,query)}
  retryWrite(fn){
   for(let i=0;;i++){
@@ -177,8 +166,14 @@ class Store{
   if(k==='personal')return void db.prepare('insert or replace into desk values(?,?)').run(k,v)
   if(v.length>1000000&&free(this.dir)<Buffer.byteLength(v)*3+33554432)throw Error('磁盘空间不足，已阻止大批量写入')
   const {meta,docs,blobs}=decodeCollection(v)
+  const next=JSON.parse(meta)
+  const baseline=this.get(k)||'{}',prev=JSON.parse(baseline)
+  gate.validate(next,restore?{}:prev)
+  const review=this.review&&k==='deskV1'?gate.changes(next,prev,source):[]
+  if(review.length&&this.review(review,source)!==true)throw Error('已取消人工复核，原数据未变')
   db.exec('BEGIN IMMEDIATE')
   try{
+   if(review.length&&(this.get(k)||'{}')!==baseline)throw Error('复核期间数据已变化，请重新核对')
    if(restore && (!restore.currentHash||hashFile(this.get(k))!==restore.currentHash))throw Error('当前数据已变化，请重新预检')
    const old=db.prepare('SELECT hash,length(content) AS size FROM vault WHERE space=?').all(k)
    const keep=new Set()
@@ -190,20 +185,15 @@ class Store{
     keep.add(d.hash)
    }
    for(const f of old)if(!keep.has(f.hash))db.prepare('DELETE FROM vault WHERE space=? AND hash=?').run(k,f.hash)
-   const next=JSON.parse(meta),prev=JSON.parse(db.prepare('SELECT v FROM desk WHERE k=?').get(k)?.v||'{}')
    const previousEng=prev.engineering||{},eng=next.engineering||{}
    const allocations=new Map((eng.allocations||[]).map(x=>[x.id,x]))
    if(!restore)for(const x of previousEng.allocations||[]){
     const y=allocations.get(x.id)
     if(!y||x.voided&&JSON.stringify(x)!==JSON.stringify(y)||Object.keys(x).some(field=>y[field]!==x[field]))throw Error('请通过撤销核销填写原因，不能直接覆盖或删除核销')
    }
-   if(restore||JSON.stringify(eng)!==JSON.stringify(previousEng))Finance.check(eng,restore?{}:previousEng)
-   verifyVouchers(next.batches)
-   if(restore){
-    for(const b of next.batches||[])if(b.aoa)for(const r of b.records)require('./aoa.js').verify(r,b.kind===1?1:0)
-    audit.merge(db,restore.trail)
-   }
+   if(restore)audit.merge(db,restore.trail)
    const journal=audit.start(db,k,source)
+   if(review.length)journal.log('人工复核',source,null,{result:'本人确认',count:review.length,digest:hashFile(meta),summary:review.slice(0,5)})
    if(restore)journal.log('恢复依据',restore.file,null,{file:restore.file,hash:restore.hash,reason:restore.reason,oldCount:previousEng.allocations?.length||0,newCount:allocations.size,history:!!restore.trail})
    rows16.sync(db,k,meta,journal)
    db.exec('COMMIT')
@@ -307,9 +297,7 @@ class Store{
  const input=JSON.parse(value)
  audit.inspect(input)
  const {docs,blobs}=decodeCollection(value)
- Finance.check(input.engineering||{})
- verifyVouchers(input.batches)
- for(const b of input.batches||[])if(b.aoa)for(const r of b.records)require('./aoa.js').verify(r,b.kind===1?1:0)
+ gate.validate(input)
  for(const d of docs)if(d.hash&&!blobs.has(d.hash)){
   try{bytesFor(this.db,'deskV1',d)}catch{throw Error('归档附件缺失或损坏：'+d.filename)}
  }

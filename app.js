@@ -101,7 +101,7 @@ function memberEdit(i=-1,inline=false){
 function enrichExamples(){
  const period=day().slice(0,7)
  Object.assign(data[0],{period,voucher:'记-0081',account:'管理费用',issue:'缺少出差审批单',verdict:'待补件'})
- Object.assign(data[1],{flow:'待我复核',period,partner:'远山商贸',book:'128600.50',actual:'128500.50',diff:'-100.00',reason:'待核对银行手续费'})
+ Object.assign(data[1],{flow:'待我复核',period,partner:'远山商贸',currency:'CNY',book:'128600.50',actual:'128500.50',diff:'-100.00',reason:'待核对银行手续费'})
  Object.assign(data[2],{meeting:day()+'T10:00',attendees:'陈明、林悦',decision:'本周完成科目映射复核。',action:'汇总待确认的科目清单'})
  Object.assign(data[3],{owner:'林悦',flow:'待反馈',nextCheck:day(),period,source:'费用明细表',company:'总部',missing:'市场部差旅明细'})
  Object.assign(data[4],{due:day(),period,metric:'管理费用率',analysis:'差旅费用环比上升，需复核出差批次。'})
@@ -360,7 +360,7 @@ function act(i){
 const detailFields=[
  [['period','会计期间'],['voucher','凭证字号'],['account','科目名称'],['issue','审核问题'],['verdict','审核结论']],
  [['period','所属期间'],['source','数据来源'],['company','核算主体'],['missing','缺失资料']],
- [['period','所属期间'],['partner','核对对象'],['book','账面金额'],['actual','实际金额'],['diff','差异金额'],['reason','差异原因']],
+ [['period','所属期间'],['partner','核对对象'],['currency','币种 USD / CNY / EUR / AOA'],['book','账面金额'],['actual','实际金额'],['diff','差异金额'],['reason','差异原因']],
  [['period','报表期间'],['metric','关键指标'],['analysis','分析结论'],['advice','改进建议']],
  [['stage','当前阶段'],['risk','风险与问题']],
  [['meeting','会议时间'],['attendees','参会人员'],['agendaText','会议议题']],
@@ -504,6 +504,7 @@ function moduleFields(r){
   const long=['analysis','action','content','advice','decision','reason','issue'].includes(key)
   let input
   if(long)input='<textarea name="'+key+'">'+esc(r[key])+'</textarea>'
+  else if(key==='currency')input='<select name=currency>'+opts(['','AOA','CNY','USD','EUR'],r.currency||'')+'</select>'
   else if(key==='skill'&&i===13)input='<select name=skill>'+opts([...new Set(['',...grades,r.skill||''])],r.skill)+'</select>'
   else{
    const type=key==='meeting'?'datetime-local':'text'
@@ -813,9 +814,17 @@ function toRecord(row,kind,map,from1904=false){
  if(!Object.keys(t).length)throw Error('没有可导入的值')
  if(kind===1&&!t.period&&t.voucherDate)t.period=t.voucherDate.slice(0,7)
  for(const k of required14[kind])if(!t[k])throw Error('缺少'+labels14[k])
+ if(kind||t.book||t.actual){
+  const cur=(t.currency||'').trim().toUpperCase()
+  t.currency=({人民币:'CNY',RMB:'CNY',美元:'USD',欧元:'EUR',宽扎:'AOA',KZ:'AOA'})[cur]||cur
+  if(!['USD','CNY','EUR','AOA'].includes(t.currency))throw Error('币种缺失或不支持，请人工复核')
+ }
  if(kind>0){
   if(kind===1&&!t.debit&&!t.credit)throw Error('借方和贷方至少填一项')
-  t.currency=t.currency||'CNY'
+  if(!t.company?.trim())throw Error('请填写核算主体')
+  if(kind===2&&['opening','debit','credit','closing'].some(k=>!t[k]))throw Error('请明确填写期初、借方、贷方和期末，零值请填 0')
+  if(kind===2&&cents(t.opening)+cents(t.debit)-cents(t.credit)!==cents(t.closing))throw Error('余额不平，余额按借正贷负填写')
+  if(kind===1&&t.voucherDate&&t.voucherDate.slice(0,7)!==t.period)throw Error('日期与会计期间不符')
   return t
  }
  t.module=t.module||((t.book||t.actual)?mods[2]:mods[0])
@@ -881,6 +890,7 @@ function precheck(input){
   if(problems.some(r=>!r.duplicate))ok.length=0
   else for(const [k,v] of totals)if(v)throw Error('凭证借贷不平，整批暂停 '+k)
  }
+ if(kind&&problems.length)ok.length=0
  return {entries,ok,repeated,problems,cacheCount}
 }
 function saveFile14(name,body,type){
@@ -895,7 +905,7 @@ function exportWorkbook(name,sheets){
 function template14(samples=false){
  const date=day(),month=date.slice(0,7)
  const examples=[
-  [{title:'核对客户往来款',module:'台账核对',owner:'我',due:date,priority:'高',status:'进行中',project:'月度结账',period:month,partner:'示例客户',book:12050,actual:12000,reason:'核实手续费',ext:'EX-001'}, {title:'复核费用凭证附件',module:'账务审核',owner:'我',due:date,priority:'中',status:'待开始',period:month,ext:'EX-002'}],
+  [{title:'核对客户往来款',module:'台账核对',owner:'我',due:date,priority:'高',status:'进行中',project:'月度结账',period:month,partner:'示例客户',currency:'CNY',book:12050,actual:12000,reason:'核实手续费',ext:'EX-001'}, {title:'复核费用凭证附件',module:'账务审核',owner:'我',due:date,priority:'中',status:'待开始',period:month,ext:'EX-002'}],
   [{period:month,company:'示例公司',voucherDate:date,voucher:'记-0001',line:'01',summary:'差旅费报销',code:'6602',account:'管理费用',debit:320.5,currency:'CNY'}, {period:month,company:'示例公司',voucherDate:date,voucher:'记-0001',line:'02',summary:'差旅费报销',code:'1002',account:'银行存款',credit:320.5,currency:'CNY'}],
   [{period:month,company:'示例公司',code:'1002',account:'银行存款',opening:5000,debit:0,credit:320.5,closing:4679.5,currency:'CNY'}]
  ]
@@ -950,6 +960,7 @@ function aoCommit(){
  const rev=Math.max(0,...old.map(t=>t.revision))+1
  if(old.length&&aoPair.every(b=>JSON.stringify(b.records)===JSON.stringify(old.find(t=>t.kind===b.kind)?.records))){aoMsg='与当前版本完全相同，无需重复保存';render();return}
  const n=aoResult.filter(r=>r[4]!=='一致').length
+ if(n||aoFaults.length){aoMsg='双表存在异常，请导出差异、修正源表后重新核对。未保存。';render();return}
  if(!confirm(end+' 年初累计，待核对 '+n+' 项。'+(old.length?'保存为新版本并保留旧版？':'确认保存两张表？')))return
  const group=uid()
  batches.unshift(...aoPair.map(b=>({...b,id:uid(),date:day(),time:now(),group,revision:rev})))
@@ -1067,7 +1078,9 @@ function applyImport(){
  const s=importState
  if(!s?.raw||s.working)return
  let info;try{info=precheck(s)}catch(e){alert(e.message);return}
- if(!info.ok.length||!confirm('将新增 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。'+(!s.kind?'新负责人会加入团队名单。':'')+(demo?'预览模式刷新后重置。':'导入前会创建本机备份。')))return
+ if(info.cacheCount&&!confirm('有 '+info.cacheCount+' 行使用公式缓存。请先在 Excel 重算并核对，确认数值无误后继续。'))return
+ if(!info.ok.length){alert('没有可提交的数据。财务表中存在异常或重复时，须整批修正后重新提交。');return}
+ if(!confirm('将新增 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。'+(!s.kind?'新负责人会加入团队名单。':'')+(demo?'预览模式刷新后重置。':'导入前会创建本机备份。')))return
  if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，未导入。'+e.message);return}}
  if(!commitBatch(s,info.ok))return
  importMessage='已导入 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。可在下方查看批次。'
@@ -1143,8 +1156,8 @@ function calcMonth(m,source=data,allBatches=batches,today=day(),plan=rules){
  const voucherCount=new Set(vouchers.map(x=>JSON.stringify([x.company||'',x.period,x.voucher]))).size
  const groups=new Map()
  for(const item of vouchers){
-  const key=JSON.stringify([item.company||'',item.currency||'CNY'])
-  if(!groups.has(key))groups.set(key,[item.company||'未填主体',item.currency||'CNY',0n,0n])
+  const key=JSON.stringify([item.company||'',item.currency||'待复核'])
+  if(!groups.has(key))groups.set(key,[item.company||'未填主体',item.currency||'待复核',0n,0n])
   const sum=groups.get(key)
   sum[2]+=cents(item.debit)||0n;sum[3]+=cents(item.credit)||0n
  }

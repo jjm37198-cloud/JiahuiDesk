@@ -18,7 +18,7 @@ const s=new Store(root),other=new Store(path.join(root,'new'))
 try{
  const common={projectId:'p',contractId:'c',supplierId:'s',currency:'USD'}
  const engineering={projects:[{id:'p'}],suppliers:[{id:'s'}],contracts:[{...common,id:'c'}],projectSuppliers:[],assets:[],cip:[],documents:[],assetChanges:[],transfers:[],progress:[],payments:[{...common,id:'x',amount:100,status:'已付清',fxRate:920,amountAOA:92000}],payables:[{...common,id:'b',amount:100}],allocations:[]}
- const batch={id:'b1',name:'来源',sheet:'明细',kind:1,count:1,date:'2026-12-01',time:'12:00',records:[{code:'2202',period:'2026-12',line:'2',dr:'123.45'}]}
+ const batch={id:'b1',name:'来源',sheet:'明细',kind:2,count:1,date:'2026-12-01',time:'12:00',records:[{code:'2202',period:'2026-12',company:'测试',currency:'AOA',opening:'0',debit:'123.45',credit:'0',closing:'123.45'}]}
  const record={data:[],engineering,batches:[batch]},save=()=>s.set(key,JSON.stringify(record))
  save()
  engineering.payments[0].amountAOA=1

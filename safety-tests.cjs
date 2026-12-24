@@ -17,7 +17,7 @@ try{
  assert.throws(()=>a.exportTo(file,t+1));assert.equal(a.info(t).last,t)
  a=new Safety(store);assert(a.info(t).error);a.exportTo(path.join(root,'test2.json'),t)
  assert(!a.info(t).error)
- v.batches=[{id:'b',kind:1,name:'明细',sheet:'凭证',count:30,date:'2026-12-01',time:'10:00',records:Array.from({length:30},(_,i)=>({code:'2202',period:'2026-12',line:String(i)}))}]
+ v.batches=[{id:'b',kind:1,name:'明细',sheet:'凭证',count:30,date:'2026-12-01',time:'10:00',records:Array.from({length:30},(_,i)=>({code:'2202',period:'2026-12',company:'测试',currency:'AOA',voucher:String(i>>1),line:String(i),[i%2?"credit":"debit"]:"1"}))}]
  write();assert(a.info(t).remind)
  a.configure(root);let folder=a.state.folder
  assert(a.info().size>0)

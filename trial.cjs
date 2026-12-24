@@ -11,6 +11,8 @@ module.exports=function trial(root,old,confirm){
    db.prepare('VACUUM INTO ?').run(path.join(tmp,'accounting.sqlite'))
    db.close();db=null
    store=new Store(tmp)
+   const issue=store.inspection('deskV1')
+   if(issue)throw Error('旧库校验未通过，原库已保留。'+issue)
    store.db.close();store=null
    if(fs.existsSync(root))fs.rmdirSync(root)
    fs.renameSync(tmp,root)
