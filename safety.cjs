@@ -10,24 +10,37 @@ function atomic(file,text){
 }
 const date=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 module.exports=class Safety{
- constructor(store){
+ constructor(store,guard=()=>{}){
+  this.guard=guard
   this.s=store;this.file=path.join(path.dirname(store.dbPath),'local-safety.json')
   this.state={}
   try{if(fs.existsSync(this.file))this.state=JSON.parse(fs.readFileSync(this.file,'utf8'))}catch{this.state={error:'备份配置不可读，请重新配置第二目录并导出 JSON'}}
  }
  patch(data){const state={...this.state,...data};atomic(this.file,JSON.stringify(state));this.state=state}
  seq(){return this.s.db.prepare("SELECT coalesce(max(seq),0) AS n FROM audit WHERE space='deskV1'").get().n}
+ static writeExport(file,text){
+  if(path.extname(file).toLowerCase()!=='.json'||path.basename(file).toLowerCase()==='local-safety.json'||fs.existsSync(file))throw Error('请使用新的 JSON 文件名，保留已有备份')
+  const tmp=file+'.'+crypto.randomUUID()+'.tmp'
+  try{
+   fs.writeFileSync(tmp,text,{flag:'wx',flush:true,mode:0o600})
+   if(fs.readFileSync(tmp,'utf8')!==text)throw Error('文件校验失败')
+   fs.copyFileSync(tmp,file,fs.constants.COPYFILE_EXCL)
+   if(fs.readFileSync(file,'utf8')!==text)throw Error('导出文件校验失败')
+  }finally{fs.rmSync(tmp,{force:true})}
+ }
  exportTo(file,t=Date.now()){
   if(!file)return false
   try{
    if(path.extname(file).toLowerCase()!=='.json'||path.basename(file).toLowerCase()==='local-safety.json'||fs.existsSync(file))throw Error('请使用新的 JSON 文件名，保留已有备份')
+   this.guard(file)
    const seq=this.seq()
-   atomic(file,this.s.exportJSON())
+   Safety.writeExport(file,this.s.exportJSON())
    this.patch({last:t,seq,error:''});return true
   }catch(e){this.patch({error:'导出失败 · '+e.message});throw e}
  }
  configure(dir){
   if(!dir){this.patch({folder:'',mirror:0,problem:''});return}
+  this.guard(dir)
   const dest=fs.mkdtempSync(path.join(dir,'JiahuiDesk-'))
   this.patch({folder:dest,mirror:0,problem:''});this.tick()
  }
@@ -35,6 +48,7 @@ module.exports=class Safety{
   const {folder,mirror,problem}=this.state
   if(!folder)return
   try{
+   this.guard(folder)
    if(!fs.statSync(folder).isDirectory())throw Error('第二目录不可用')
    const file=path.join(folder,'backup-'+date(t)+'.json')
    const hash=data=>crypto.createHash('sha256').update(data).digest('hex')

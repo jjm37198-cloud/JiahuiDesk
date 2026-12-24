@@ -1,16 +1,16 @@
 {
   "name": "jm-accounting-desk",
-  "version": "2.0.0-beta.4",
+  "version": "2.0.0-beta.5",
   "private": true,
   "description": "佳慧个人工作台",
   "author": "JM",
   "main": "main.cjs",
   "scripts": {
-    "test": "node tests.cjs && node workbook-tests.cjs && node tools-tests.cjs && node deadline-tests.cjs && node storage-tests.cjs && node aoa-tests.cjs && node fusion-tests.cjs && node quality-tests.cjs && node resilience-tests.cjs && node period-tests.cjs && node transfer-tests.cjs && node p0-tests.cjs && node safety-tests.cjs && node ap-tests.cjs && node controls-tests.cjs && node beta4-tests.cjs",
+    "test": "node tests.cjs && node workbook-tests.cjs && node tools-tests.cjs && node deadline-tests.cjs && node storage-tests.cjs && node aoa-tests.cjs && node fusion-tests.cjs && node quality-tests.cjs && node resilience-tests.cjs && node period-tests.cjs && node transfer-tests.cjs && node p0-tests.cjs && node safety-tests.cjs && node ap-tests.cjs && node controls-tests.cjs && node beta4-tests.cjs && node beta5-tests.cjs && node cross-tests.cjs && node p1-tests.cjs && node concurrency-tests.cjs",
     "test:pressure": "node pressure-tests.cjs",
     "test:long": "node longevity-tests.cjs",
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "dist": "node lifecycle.cjs && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "electron": "43.10.1",
@@ -22,6 +22,10 @@
     "directories": {
       "output": "release"
     },
+    "asarUnpack": [
+      "maintenance.cjs", "store.cjs", "safety.cjs", "snapshots.cjs", "schema.cjs",
+      "finance.js", "allocations.cjs", "audit.cjs", "aoa.js"
+    ],
     "files": [
       "finance.js",
       "workbook.js",
@@ -31,6 +35,9 @@
       "app.js",
       "store.cjs",
       "main.cjs",
+      "documents-temp.cjs",
+      "lifecycle.cjs",
+      "maintenance.cjs",
       "preload.cjs",
       "trial.cjs",
       "schema.cjs",
@@ -39,7 +46,8 @@
       "safety.cjs",
       "snapshots.cjs",
       "engineering.html",
-      "fusion.js"
+      "fusion.js",
+      "ui-events.js"
     ],
     "win": {
       "target": "nsis",
@@ -48,6 +56,7 @@
     },
     "nsis": {
       "oneClick": true,
+      "include": "preserve.nsh",
       "perMachine": false,
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true

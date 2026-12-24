@@ -1,6 +1,12 @@
 const Finance=(()=>{
  const fail=msg=>{throw Error(msg+'，请人工复核')}
  const present=x=>x!==undefined&&x!==null&&x!==''
+ function signed(x){
+  if(x===null||x===undefined||x==='')return 0n
+  if(typeof x!=='string'&&typeof x!=='number')fail('凭证金额格式不正确')
+  const raw=String(x)
+  return raw.startsWith('-')?-fixed(raw.slice(1)):fixed(raw)
+ }
  function fixed(x,digits=2){
   if(!['number','string'].includes(typeof x)||!/^\d+(?:\.\d+)?$/.test(String(x)))fail('非法金额或比率 '+String(x).slice(0,40))
   const [a,b='']=String(x).split('.')
@@ -116,6 +122,6 @@ const Finance=(()=>{
   for(const r of old.transfers||[])if(!indexes.transfers.has(r.id)&&cards.has(r.cardNo))fail('转固仍关联资产卡片')
   capacity(db)
  }
- return {fixed,amounts,checkMoney,references,capacity,check}
+ return {signed,fixed,amounts,checkMoney,references,capacity,check}
 })()
 if(typeof module!=='undefined')module.exports=Finance

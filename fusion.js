@@ -4,7 +4,7 @@ const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人�
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" onclick="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β4</small>'
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).map(k=>'<button id="n'+k+'" data-ui-click="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β5</small>'
 function mark(k){
  active=String(k)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+active))
@@ -16,6 +16,7 @@ function show(k){
  $('app').hidden=!work
  home.hidden=!['home','risk','audit','ap'].includes(k)
  box.hidden=work||!home.hidden
+ if(box.hidden&&frame?.contentWindow)frame.contentWindow.postMessage({action:"cancelRead"},"*")
  mark(k)
 }
 window.fusionPersonal=i=>{show(i===7&&aoOpen?'ao':i);queueMicrotask(()=>mark(active))}
@@ -54,11 +55,17 @@ addEventListener('message',event=>{
  if(m.action==='start')return frame.contentWindow.postMessage({action:'init',db:engineering,demo,smoke:desk('testing')},'*')
  if(m.action==='route'){if(!box.hidden&&Object.hasOwn(names,m.view)&&(!pending||m.view===pending.view)){mark(m.view);pending=null}return}
  if(m.action==='commit'){
+  const reply=ok=>{if(m.receipt)event.source.postMessage({action:'committed',receipt:m.receipt,ok},'*')}
   if(!demo&&engineering&&(m.protect||['cip','transfers','assetChanges','suppliers','projectSuppliers','projects','payments','assets','progress','contracts','payables','documents'].some(k=>engineering[k]?.length>m.db[k]?.length))){
-   try{desk('op16')}catch(err){alert('操作前备份失败，已回退。'+err.message);fusionLoad();jump('home');return}
+   try{desk('op16')}catch(err){alert('操作前备份失败，已回退。'+err.message);if(m.receipt)return reply(false);fusionLoad();jump('home');return}
   }
+  const previous=engineering
   engineering=m.db
-  if(!save(m.source)) {jump("home");return}
+  if(!save(m.source,m.receipt?()=>{engineering=previous}:undefined)){
+   if(m.receipt)return reply(false)
+   jump('home');return
+  }
+  reply(true)
  }else if(m.action!=='ready')return
  info=m.info
  if(!home.hidden&&active!=='audit')summary(active)
@@ -77,12 +84,12 @@ function logPage(action){
  if(action==='prev'&&pages.length>1)pages.pop()
  auditRows=desk('history',key(),{q:query,before:pages.at(-1)})||[]
  home.innerHTML=`<h1>操作日志</h1><p class="muted">按本机账户记录保存成功的业务变更。点击记录查看前后值，同一事务代表一次保存。日志从本版开始，恢复备份保留本机历史。草稿、查询和附件正文不入日志，导入明细按批次记录。完整 JSON 备份包含个人库日志和本版起变更或删除的批次明细，迁入历史保留原事务号，标记来源。</p>
- <article><div class="line"><input style="flex:1" id="auditQuery" maxlength="150" placeholder="搜索单号、金额、模块、记录编号或事务" value="${esc(query)}"><button onclick="logPage('search')">查询</button><button onclick="exportAudit()">导出筛选日志</button></div>
+ <article><div class="line"><input style="flex:1" id="auditQuery" maxlength="150" placeholder="搜索单号、金额、模块、记录编号或事务" value="${esc(query)}"><button data-ui-click="logPage('search')">查询</button><button data-ui-click="exportAudit()">导出筛选日志</button></div>
  ${auditRows.slice(0,50).map((r,i)=>{
  const v=JSON.parse(r.current||r.prior)||{}
  return '<details style="padding:14px 0;border-bottom:1px solid #eee"><summary style="cursor:pointer">#'+r.seq+'　'+esc(new Date(r.stamp).toLocaleString())+'　'+esc(r.actor)+'　<b>'+esc(r.kind)+' · '+esc(r.action)+'</b>　'+esc(v.invoiceNo||v.name||v.title||v.billRef||v.payee||r.rid)+'　'+esc(r.source)+'</summary>'+auditDetail(r)+'</details>'
  }).join('')||'<p>没有匹配的操作</p>'}
- <div class="line"><button onclick="logPage('prev')" ${pages.length===1?'disabled':''}>上一页</button>第 ${pages.length} 页<button onclick="logPage('next')" ${auditRows.length<=50?'disabled':''}>下一页</button></div></article>`
+ <div class="line"><button data-ui-click="logPage('prev')" ${pages.length===1?'disabled':''}>上一页</button>第 ${pages.length} 页<button data-ui-click="logPage('next')" ${auditRows.length<=50?'disabled':''}>下一页</button></div></article>`
  $('auditQuery').onkeydown=e=>{if(e.key==='Enter')logPage('search')}
 }
 function exportAudit(){
@@ -113,19 +120,19 @@ function safetyPanel(){
  if(!s)return ''
  const stamp=t=>t?new Date(t).toLocaleString('zh-CN',{hour12:false}):'暂无'
  const a=s.stats
- return `<article style="margin:10px 0;padding:12px 16px"><div class=line><b>本机备份</b><button onclick="protectDesk('manual')">立即备份</button><button class="primary" onclick="protectDesk('exportLocal')">导出 JSON</button><button onclick="protectDesk('secondFolder')">${s.folder?'更换':'设置'}第二目录</button>${s.folder?'<button onclick="protectDesk(\'stopSecond\')">停用第二目录</button>':''}</div>
+ return `<article style="margin:10px 0;padding:12px 16px"><div class=line><b>本机备份</b><button data-ui-click="protectDesk('manual')">立即备份</button><button class="primary" data-ui-click="protectDesk('exportLocal')">导出 JSON</button><button data-ui-click="protectDesk('secondFolder')">${s.folder?'更换':'设置'}第二目录</button>${s.folder?'<button data-ui-click="protectDesk(\'stopSecond\')">停用第二目录</button>':''}</div>
  ${[s.problem,s.error,s.remind?'请导出独立 JSON · '+(s.rows>=30?'新增已达 30 条':'已满 7 天'):'',a.over?'自动快照超出配额':''].filter(Boolean).map(x=>'<p role="alert" style="color:#b91c1c;font-weight:bold">'+esc(x)+'</p>').join('')}
  <small>最近自动快照 ${stamp(s.auto)}　手动导出 ${stamp(s.last)}　新增约 ${s.rows} 条</small>
  <small>业务库 ${prettyBytes(a.db)}　备份目录 ${prettyBytes(a.full+a.auto)}　主盘剩余 ${prettyBytes(a.free)}</small>
  ${s.folder?'<small style="overflow-wrap:anywhere">第二目录 '+esc(s.folder)+' · 最近写入 '+stamp(s.mirror)+' · 文件占用 '+prettyBytes(s.size||0)+' · 每天一份，需自行清理</small>':''}</article>`
- }catch(e){return '<article class="danger">读取备份状态失败 '+esc(e.message)+' <button onclick="protectDesk(\'exportLocal\')">导出 JSON</button></article>'}
+ }catch(e){return '<article class="danger">读取备份状态失败 '+esc(e.message)+' <button data-ui-click="protectDesk(\'exportLocal\')">导出 JSON</button></article>'}
 }
-function protectDesk(op){
+async function protectDesk(op){
  if(demo)return
  if(op==='secondFolder'&&!confirm('选择本地非同步目录。立即及以后每天首次运行时自动保存完整个人 JSON（含附件，未加密，不含日志）。不自动删除，建议使用受控的其他磁盘。继续？'))return
  if(op==='stopSecond'&&!confirm('停止第二目录备份？已保存文件会保留。'))return
  try{
-  const ok=desk(op)
+  const ok=['manual','exportLocal'].includes(op)?await background(op):desk(op)
   if(op==='manual'||op==='exportLocal'&&ok)alert(op==='manual'?'本机完整备份成功':'JSON 已导出并校验')
  }catch(e){alert(e.message)}
  refresh();summary('home')
@@ -179,7 +186,7 @@ function focusList(open,date,clock){
  }
  const tabs=['全部','逾期','今日到期','待复核','待核销','跟进','异常']
  entries=list.filter(x=>queue==='全部'||x.labels.includes(queue)).sort((a,b)=>tabs.indexOf(a.labels[0])-tabs.indexOf(b.labels[0])||((a.date||'9999')+(a.clock||'23:59')).localeCompare((b.date||'9999')+(b.clock||'23:59')))
- return '<article><div class=line style="flex-wrap:wrap"><b>优先处理</b>'+tabs.map((k,j)=>'<button style="'+(queue===k?'background:#2455bb;color:white':'')+'" onclick="deskTab('+j+')">'+k+' '+list.filter(x=>!j||x.labels.includes(k)).length+'</button>').join('')+'</div><div id="priorityRows" style="max-height:245px;overflow:auto">'+(entries.map((x,j)=>'<div class=entry><div><b>'+esc(x.title)+'</b><small>'+esc(x.note)+'</small></div><span style="color:'+(x.labels.includes('逾期')?'#c51d30':'#945500')+'">'+esc([x.date,x.clock,...x.labels].filter(Boolean).join(' · '))+'</span><button onclick="deskHandle('+j+')">'+(x.i==null?'办理':x.labels.includes('待核销')?'去核销':'查看')+'</button>'+(x.i==null?'':'<button onclick="assign('+x.i+')">跟进</button>')+'</div>').join('')||'<p class=muted>当前没有待处理记录</p>')+'</div></article>'
+ return '<article><div class=line style="flex-wrap:wrap"><b>优先处理</b>'+tabs.map((k,j)=>'<button style="'+(queue===k?'background:#2455bb;color:white':'')+'" data-ui-click="deskTab('+j+')">'+k+' '+list.filter(x=>!j||x.labels.includes(k)).length+'</button>').join('')+'</div><div id="priorityRows" style="max-height:245px;overflow:auto">'+(entries.map((x,j)=>'<div class=entry><div><b>'+esc(x.title)+'</b><small>'+esc(x.note)+'</small></div><span style="color:'+(x.labels.includes('逾期')?'#c51d30':'#945500')+'">'+esc([x.date,x.clock,...x.labels].filter(Boolean).join(' · '))+'</span><button data-ui-click="deskHandle('+j+')">'+(x.i==null?'办理':x.labels.includes('待核销')?'去核销':'查看')+'</button>'+(x.i==null?'':'<button data-ui-click="assign('+x.i+')">跟进</button>')+'</div>').join('')||'<p class=muted>当前没有待处理记录</p>')+'</div></article>'
 }
 Object.assign(window,{protectDesk,deskTab(j){queue=['全部','逾期','今日到期','待复核','待核销','跟进','异常'][j];summary('home')},deskHandle(j){
  const x=entries[j]
@@ -271,11 +278,11 @@ function apView(){
  if(!ledger)apSheets.push({name:'账龄分布',rows:aging})
  if(excluded.length)apSheets.push({name:"已排除明细",rows:[head,...excluded]})
  const table=([h,...list])=>'<div style="overflow:auto;max-height:420px"><table style="white-space:nowrap;width:100%"><thead><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+list.map(r=>'<tr>'+r.map(x=>'<td style="padding:10px;color:'+(/^(逾期|待复核|待匹配|金额待核)/.test(x)?'#be3541':'inherit')+'">'+esc(String(x??''))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
- const select=(key,choices,current)=>'<select style="max-width:230px" onchange="apChange(\''+key+'\',this.value)">'+choices.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select>'
+ const select=(key,choices,current)=>'<select style="max-width:230px" data-ui-change="apChange(\''+key+'\',this.value)">'+choices.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select>'
  const tab=(name,m)=>button(name,"apChange('mode','"+m+"')",apMode===m?'primary':'')
  const opts=ledger?['贷','借','平','待复核']:['未来确认','确认日待核','逾期','今日到期','7天内到期','未到期','期限未知','已核销','待匹配','金额待核','账龄待核','0–30天','31–60天','61–90天','91–180天','181–365天','超过一年']
  const pages=Math.max(1,Math.ceil(rows.length/100));apPage=Math.min(apPage,pages-1)
- home.innerHTML='<div class=line><h1>应付账款分析</h1>'+button(ledger?'导入或核对双表':'查看应付与核销',ledger?"jump('ao')":"jump('payables')")+(rows.length?button('导出筛选结果 Excel','apExport()','primary'):'')+'</div><article><div class=row>'+tab('财务账面 · 2202','ledger')+tab('工程应付 · 账龄与到期','project')+'</div><p>'+(ledger?'每次只取一期余额表。贷方与借方分列，借方余额需复核。核对按科目、供应商、币种进行。':'截至 '+now+'，按确认日算账龄，按约定付款日判断逾期。仅扣除有效核销，未分配付款不抵减。待匹配余额包含在总额内，金额待核行不计入。')+'</p><div class=row>'+(ledger&&snap?select('group',snapshots.map(b=>[b.group,b.end+' · 第'+b.revision+'版']),snap.group):'')+select('currency',[['','全部币种'],...['USD','CNY','EUR','AOA'].map(c=>[c,c])],apCur)+select('status',[['','全部状态'],...opts.map(v=>[v,v])],apStatus)+'<input id="apQ" style="max-width:210px" placeholder="供应商、科目或合同" value="'+esc(apQ)+'" onkeydown="if(event.key===\'Enter\')apChange(\'query\',this.value)">'+button('查询',"apChange('query',document.getElementById('apQ').value)")+button('清空筛选',"apChange('mode','"+apMode+"')")+'</div></article>'+(rows.length?'<article><h3>分币种汇总 · '+esc(label)+'</h3>'+(excluded.length?'<p style="color:#b42318">已排除 '+excluded.length+' 条待复核或未来确认记录，见明细和导出清单。</p>':'')+table(sums)+'</article>'+(!ledger&&ages.size?'<article><h3>未核销账龄分布</h3>'+table(aging)+'</article>':'')+'<article><details><summary>供应商汇总 · '+vendors.size+' 组</summary>'+table(byVendor)+'</details></article><article><div class=line><h3>明细 · '+rows.length+' 条</h3>'+(apPage?button('上一页',"apChange('page',"+(apPage-1)+")"):'')+(apPage+1<pages?button('下一页',"apChange('page',"+(apPage+1)+")"):'')+'</div>'+table([head,...rows.slice(apPage*100,apPage*100+100)])+'</article>':'<article><h3>'+(ledger&&!snap?'请先在安哥拉双表核对中保存两张表':!ledger&&!engineering?.payables?.length?'请先在供应商应付比对中导入应付确认记录':'没有符合条件的明细，请检查筛选和数据来源')+'</h3></article>')
+ home.innerHTML='<div class=line><h1>应付账款分析</h1>'+button(ledger?'导入或核对双表':'查看应付与核销',ledger?"jump('ao')":"jump('payables')")+(rows.length?button('导出筛选结果 Excel','apExport()','primary'):'')+'</div><article><div class=row>'+tab('财务账面 · 2202','ledger')+tab('工程应付 · 账龄与到期','project')+'</div><p>'+(ledger?'每次只取一期余额表。贷方与借方分列，借方余额需复核。核对按科目、供应商、币种进行。':'截至 '+now+'，按确认日算账龄，按约定付款日判断逾期。仅扣除有效核销，未分配付款不抵减。待匹配余额包含在总额内，金额待核行不计入。')+'</p><div class=row>'+(ledger&&snap?select('group',snapshots.map(b=>[b.group,b.end+' · 第'+b.revision+'版']),snap.group):'')+select('currency',[['','全部币种'],...['USD','CNY','EUR','AOA'].map(c=>[c,c])],apCur)+select('status',[['','全部状态'],...opts.map(v=>[v,v])],apStatus)+'<input id="apQ" style="max-width:210px" placeholder="供应商、科目或合同" value="'+esc(apQ)+'" data-ui-keydown="if(event.key===\'Enter\')apChange(\'query\',this.value)">'+button('查询',"apChange('query',document.getElementById('apQ').value)")+button('清空筛选',"apChange('mode','"+apMode+"')")+'</div></article>'+(rows.length?'<article><h3>分币种汇总 · '+esc(label)+'</h3>'+(excluded.length?'<p style="color:#b42318">已排除 '+excluded.length+' 条待复核或未来确认记录，见明细和导出清单。</p>':'')+table(sums)+'</article>'+(!ledger&&ages.size?'<article><h3>未核销账龄分布</h3>'+table(aging)+'</article>':'')+'<article><details><summary>供应商汇总 · '+vendors.size+' 组</summary>'+table(byVendor)+'</details></article><article><div class=line><h3>明细 · '+rows.length+' 条</h3>'+(apPage?button('上一页',"apChange('page',"+(apPage-1)+")"):'')+(apPage+1<pages?button('下一页',"apChange('page',"+(apPage+1)+")"):'')+'</div>'+table([head,...rows.slice(apPage*100,apPage*100+100)])+'</article>':'<article><h3>'+(ledger&&!snap?'请先在安哥拉双表核对中保存两张表':!ledger&&!engineering?.payables?.length?'请先在供应商应付比对中导入应付确认记录':'没有符合条件的明细，请检查筛选和数据来源')+'</h3></article>')
 }
 
 function summary(k){
@@ -283,16 +290,16 @@ function summary(k){
  const {sum,issues:list,projects,pending}=info,tasks=data.map((x,i)=>({...x,i})),open=tasks.filter(t=>!t.done&&t.status!=='已完成').sort((x,y)=>(x.due||'9999').localeCompare(y.due||'9999'))
  const now=new Date(),day=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),late=open.filter(x=>x.due&&(x.due.slice(0,10)<day||x.due===day&&x.clock&&x.clock<now.toTimeString().slice(0,5))),risk=k==='risk'
  issues=[...list,...priorities(engineering,day)]
- const metric=(label,n,h,to,c)=>'<button class=metric style="--c:'+c+'" onclick="jump(\''+to+'\',\'\')">'+label+'<strong>'+n+'</strong><small>'+h+'　↗</small></button>'
+ const metric=(label,n,h,to,c)=>'<button class=metric style="--c:'+c+'" data-ui-click="jump(\''+to+'\',\'\')">'+label+'<strong>'+n+'</strong><small>'+h+'　↗</small></button>'
  const bar=(label,n,c)=>'<div class=line><b>'+label+'</b>'+n+'%</div><div class=meter><div style="background:'+c+';width:'+Math.max(0,Math.min(100,n))+'%"></div></div>'
  home.innerHTML='<div class=line><b><h1>'+(risk?'异常检查中心':'佳慧，今天先处理什么？')+'</h1></b><span>'+now.toLocaleDateString('zh-CN',{dateStyle:'full'})+'</span></div><div class=muted>'+(risk?'全部工程 · 跟进完成后仍保留未消除的业务异常。':'工作与工程全局汇总 · 数据保存在本机。')+'</div>'+(risk?'':safetyPanel()+focusList(open,day,now.toTimeString().slice(0,5)))+'<div class=grid>'+
  metric('未完成事项',open.length,late.length+' 项已逾期','0','#2563eb')+metric('工程形象进度',sum.a+'%',projects+' 个项目档案','progress','#00998a')+metric('账面确认进度',sum.b+'%',pending+' 条进度待确认','progress','#7450db')+metric('需核查异常',issues.length,issues.filter(x=>x.view==='payables').length+' 组应付风险','risk','#e38b23')+'</div>'+
- (risk?'':'<div class=split><article><div class=line><b><h3>近期工作</h3></b><button class=link onclick="jump(0)">全部事项 →</button></div>'+ (open.slice(0,4).map(t=>'<div class=entry><div>'+esc(t.title)+'<small>'+esc(t.module)+' · '+esc(t.owner)+'</small></div><span class="'+(late.includes(t)?'flag':'')+'">'+esc(t.due||'未排期')+'</span><button onclick="task('+t.i+')">办理</button></div>').join('')||'暂无待办')+'</article><article><div class=line><b><h3>工程与账面</h3></b><button class=link onclick="jump(\'progress\',\'\')">进度监控 →</button></div><p class=muted>各工作项最新累计 · 按计划不含税宽扎加权，含待确认</p>'+bar('形象进度',sum.a,'#089b8d')+bar('账面进度',sum.b,'#7555de')+'<hr><div class=line><button onclick="jump(\'ao\')">安哥拉双表核对</button><button onclick="jump(\'payables\',\'\')">供应商应付比对</button></div></article></div>')+
- '<article><div class=line><b><h3>工程、资产与付款异常</h3></b>'+(risk?'<select id="kind" onchange="changeRisk(this.value);summary(\'risk\')"><option value=all>全部异常</option><option value=contracts>合同到期</option><option value=payments>发票与核销</option><option value=assets>资产异常</option><option value=progress>进度偏差</option><option value=payables>付款风险</option></select>':'<button class=link onclick="jump(\'risk\')">查看全部 →</button>')+'</div><p class=muted>形象与账面相差至少 10 个百分点，或超付、长期预付。按最早付款日期提示，实际账龄需复核。</p>'+
+ (risk?'':'<div class=split><article><div class=line><b><h3>近期工作</h3></b><button class=link data-ui-click="jump(0)">全部事项 →</button></div>'+ (open.slice(0,4).map(t=>'<div class=entry><div>'+esc(t.title)+'<small>'+esc(t.module)+' · '+esc(t.owner)+'</small></div><span class="'+(late.includes(t)?'flag':'')+'">'+esc(t.due||'未排期')+'</span><button data-ui-click="task('+t.i+')">办理</button></div>').join('')||'暂无待办')+'</article><article><div class=line><b><h3>工程与账面</h3></b><button class=link data-ui-click="jump(\'progress\',\'\')">进度监控 →</button></div><p class=muted>各工作项最新累计 · 按计划不含税宽扎加权，含待确认</p>'+bar('形象进度',sum.a,'#089b8d')+bar('账面进度',sum.b,'#7555de')+'<hr><div class=line><button data-ui-click="jump(\'ao\')">安哥拉双表核对</button><button data-ui-click="jump(\'payables\',\'\')">供应商应付比对</button></div></article></div>')+
+ '<article><div class=line><b><h3>工程、资产与付款异常</h3></b>'+(risk?'<select id="kind" data-ui-change="changeRisk(this.value);summary(\'risk\')"><option value=all>全部异常</option><option value=contracts>合同到期</option><option value=payments>发票与核销</option><option value=assets>资产异常</option><option value=progress>进度偏差</option><option value=payables>付款风险</option></select>':'<button class=link data-ui-click="jump(\'risk\')">查看全部 →</button>')+'</div><p class=muted>形象与账面相差至少 10 个百分点，或超付、长期预付。按最早付款日期提示，实际账龄需复核。</p>'+
  (issues.map((v,i)=>{
  if(risk&&filter!=='all'&&v.view!==filter||!risk&&i>=3)return ''
  let t=open.find(x=>x.fusionId===v.key),done=tasks.some(x=>x.done&&x.fusionId===v.key)
- return '<div class=entry><div>'+esc(v.title)+'<small>'+esc(v.project)+' · '+esc(v.note)+'</small></div><span class=flag>'+esc(v.value)+'</span><button onclick="source('+i+')">查看记录</button><button onclick="assign('+i+')">'+(t?'查看待办':done?'再次跟进':'转为待办')+'</button></div>'
+ return '<div class=entry><div>'+esc(v.title)+'<small>'+esc(v.project)+' · '+esc(v.note)+'</small></div><span class=flag>'+esc(v.value)+'</span><button data-ui-click="source('+i+')">查看记录</button><button data-ui-click="assign('+i+')">'+(t?'查看待办':done?'再次跟进':'转为待办')+'</button></div>'
  }).join('')||'暂无匹配异常')+'</article>'
  if(risk)$('kind').value=filter
 }

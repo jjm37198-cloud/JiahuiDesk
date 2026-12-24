@@ -2,31 +2,56 @@ const {app,BrowserWindow,ipcMain,shell,dialog,powerMonitor,Notification}=require
 const path=require('node:path'),Store=require('./store.cjs')
 const smoke=process.argv.includes('--desk-test')
 if(smoke)app.setPath('userData',require('node:fs').mkdtempSync(path.join(app.getPath('temp'),'desk-')))
-const tempFiles=[]
+let copies
 let win,store,problem=''
-if(!app.requestSingleInstanceLock())app.quit()
+const uninstall=process.argv.includes('--desk-uninstall-check')
+if(!app.requestSingleInstanceLock({uninstall}))app.exit(uninstall?2:0)
 else{
 app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
 app.whenReady().then(async()=>{
  if(process.platform==='win32')app.setAppUserModelId('com.jm.accountingdesk.trial18')
  const root=smoke?app.getPath('userData'):path.join(process.env.LOCALAPPDATA||app.getPath('userData'),'JMAccountingDesk')
+ copies=new (require('./documents-temp.cjs'))(app.getPath('userData'))
+ const install=path.dirname(process.execPath)
+ const guard=file=>{if(app.isPackaged)require('./lifecycle.cjs').separate(install,file)}
+ if(app.isPackaged)require('./lifecycle.cjs').protect(install,smoke?root:root+'-Trial18',copies.root)
+ if(uninstall){app.exit(copies.clean(true)?3:0);return}
+ const cleanup=()=>copies.clean()?'旧附件副本清理失败，请关闭占用文件，稍后将自动重试。':''
+ problem=cleanup()
  const source=[root+'-Trial17',root+'-Trial16',root].find(d=>require('node:fs').existsSync(path.join(d,'accounting.sqlite')))||root
  store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial18',source,()=>dialog.showMessageBoxSync({message:'复制已有数据到独立试用库？',detail:'来源：'+source+'。仅复制数据库及库内附件，之后两份数据互不影响。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
 
- const safety=new (require('./safety.cjs'))(store)
+ const safety=new (require('./safety.cjs'))(store,guard)
  try{if(!safety.state.first)safety.patch({first:Date.now()})}catch(e){safety.state.error=e.message}
  function tick(){
-  try{store.tick();problem=''}catch(e){problem=e.message}
+  try{store.tick();problem=cleanup()}catch(e){problem=e.message}
   try{safety.tick()}catch(e){problem+=' '+e.message}
  }
- function exportLocal(){
-  const target=dialog.showSaveDialogSync(win,{title:'导出个人库 · 请选择新的文件名',defaultPath:'佳慧备份-'+Date.now()+'.json',filters:[{name:'JSON',extensions:['json']}]})
+ let busy=false
+ ipcMain.handle('desk-maintain',async(e,op,k,v)=>{
+  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
+  if(busy)throw Error('已有后台操作，请稍后重试')
+  busy=true
   try{
-   const ok=safety.exportTo(target)
-   if(ok)store.event('deskV1','导出完整备份',{file:path.basename(target)})
-   return ok
-  }catch(e){try{store.event('deskV1','导出失败',{reason:e.message.slice(0,120)})}catch{}throw e}
- }
+   if(op==='exportLocal'){
+    const {canceled,filePath}=await dialog.showSaveDialog(win,{title:'导出个人库 · 请使用新文件名',defaultPath:'佳慧备份-'+Date.now()+'.json',filters:[{name:'JSON',extensions:['json']}]})
+    if(canceled||!filePath)return false
+    guard(filePath)
+    const seq=await require('./maintenance.cjs')(store,op,filePath)
+    safety.patch({last:Date.now(),seq,error:''})
+    store.event('deskV1','导出完整备份',{file:path.basename(filePath)})
+    return true
+   }
+   const value=await require('./maintenance.cjs')(store,op,k,v)
+   if(op==='manual')safety.patch({manualError:''})
+   return value
+  }catch(err){
+   if(op==='manual')safety.patch({manualError:'手动备份失败 · '+err.message})
+   if(op==='exportLocal')safety.patch({error:'导出失败 · '+err.message})
+   if(['preview','exportLocal'].includes(op))try{store.event('deskV1',op==='preview'?'恢复预检失败':'导出失败',{reason:err.message.slice(0,120)})}catch{}
+   throw err
+  }finally{busy=false}
+ })
  function secondFolder(){
   const dirs=dialog.showOpenDialogSync(win,{title:'选择本机其他磁盘或移动硬盘，请勿选择云盘',properties:['openDirectory']})
   if(dirs?.length)safety.configure(dirs[0])
@@ -41,16 +66,16 @@ app.whenReady().then(async()=>{
  }
  tick();setInterval(tick,60000);powerMonitor.on('resume',tick)
  win=new BrowserWindow({width:1380,height:900,minWidth:860,minHeight:620,show:!smoke,autoHideMenuBar:true,webPreferences:{backgroundThrottling:false,preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}})
+ const frameURL=require('node:url').pathToFileURL(path.join(__dirname,'engineering.html')).href
+ win.webContents.session.webRequest.onBeforeRequest((details,done)=>{
+  done({cancel:details.webContentsId===win.webContents.id&&details.resourceType==='subFrame'&&details.url!==frameURL})
+ })
  win.webContents.on('will-navigate',e=>e.preventDefault())
  win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:\/\//i.test(url)&&dialog.showMessageBoxSync(win,{message:'使用系统浏览器打开链接？',detail:url,buttons:['取消','打开']})===1)shell.openExternal(url);return {action:'deny'}})
  function openDocument(space,id){
   const {ext,bytes}=store.file(space,id)
-  const fs=require('node:fs')
   if(dialog.showMessageBoxSync(win,{message:'用系统默认程序打开归档副本？',detail:'仅打开可信来源的 '+ext+' 文件。临时副本的修改不会写回资料库，请另存后重新归档。',buttons:['取消','打开副本'],cancelId:0,defaultId:0})!==1)return false
-  const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'JMDocument-'))
-  const target=path.join(dir,'资料副本'+ext)
-  fs.writeFileSync(target,bytes,{flag:'wx'})
-  tempFiles.push([target,dir])
+  const target=copies.create(ext,bytes)
   shell.openPath(target).then(msg=>{if(msg)dialog.showErrorBox('无法打开，请使用另存副本',msg)}).catch(err=>dialog.showErrorBox('无法打开',err.message))
   return true
  }
@@ -63,29 +88,33 @@ app.whenReady().then(async()=>{
    n.show()
   }
  }
+ win.on('close',e=>{if(busy){e.preventDefault();dialog.showErrorBox('请稍候','后台操作完成后再关闭工作台')}})
  win.on('focus',()=>win.flashFrame(false))
  ipcMain.on('desk',(e,op,k,v,source)=>{
  try{
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
- const preview=()=>store.preview(v==='restore'?store.backupData(k):k)
+ if(busy&&['apply16','restore','import','manual'].includes(op))throw Error('后台操作尚未完成')
  const applyRestore=()=>{
-  if(!v?.reason?.trim()||!v.hash)throw Error('缺少恢复原因或未预览')
+  if(!v?.reason?.trim()||!v.hash||!v.currentHash)throw Error('缺少恢复原因或未预览')
   const file=op==='restore'?k:path.basename(v.file||'JSON')
   const value=op==='restore'?store.backupData(k):k
   if(require('node:crypto').createHash('sha256').update(value).digest('hex')!==v.hash)throw Error('来源已变化，请重新预览')
-  store.replace(value,op==='restore'?'备份恢复':'完整导入',file,v.reason.trim().slice(0,300))
+  store.replace(value,op==='restore'?'备份恢复':'完整导入',file,v.reason.trim().slice(0,300),v)
  }
- const ops={preview,safety:safetyInfo,exportLocal,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),health16:()=>store.health(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),fileBytes:()=>store.file(k,v).bytes,exportJSON:()=>store.exportJSON(),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:applyRestore,import:applyRestore,folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
+ const ops={safety:safetyInfo,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:applyRestore,import:applyRestore,folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
  if(!Object.hasOwn(ops,op))throw Error('无效操作')
  e.returnValue={value:ops[op]()}
  }catch(err){
- if(op==='preview'&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame)try{store.event('deskV1','恢复预检失败',{reason:err.message.slice(0,150)})}catch{}
  e.returnValue={error:err.message}}
  })
  await win.loadFile('index.html')
  if(smoke){
  const result=await win.webContents.executeJavaScript(`(async()=>{
    await fusionCheck()
+   if(!await window.deskAsync('manual'))throw Error('后台备份失败')
+   if(!Number.isInteger(await window.deskAsync('health16')))throw Error('后台完整性检查失败')
+   document.querySelector('#n1').click()
+   if(page!==1)throw Error('导航事件绑定失败')
    go(1);tabAt(2);edit()
    const ledger=document.getElementById('editor')
    ledger.elements.book.value='105.50';ledger.elements.actual.value='100.25'
@@ -143,11 +172,9 @@ app.whenReady().then(async()=>{
    go(5);return document.body.innerText.includes('立即备份')&&JSON.parse(window.desk('read','deskV1')).data[0].status==='已完成'})()`)
  app.exit(result&&!problem?0:1)
  }
-}).catch(e=>{if(!smoke)dialog.showErrorBox('启动失败，未覆盖原有数据',e.message);console.error(e);app.exit(1)})
+}).catch(e=>{if(!smoke&&!uninstall)dialog.showErrorBox('启动失败，未覆盖原有数据',e.message);console.error(e);app.exit(1)})
 app.on('window-all-closed',()=>app.quit())
 app.on('will-quit',()=>{
- store?.db.close()
- const fs=require('node:fs')
- for(const [target,dir] of tempFiles)try{fs.unlinkSync(target);fs.rmdirSync(dir)}catch{}
+ try{store?.db.close()}finally{copies?.clean(true)}
 })
 }

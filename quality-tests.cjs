@@ -12,9 +12,27 @@ for(let demo of [true,false]){
  E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
  E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
  const run=()=>{while(events.length)events.shift()()}
- for(const f of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js'])A.run(fs.readFileSync(f,'utf8'))
+ const ui={}
+ A.document.addEventListener=(name,fn)=>ui[name]=fn
+ for(const f of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js','ui-events.js'])A.run(fs.readFileSync(f,'utf8'))
  A.get('engineering').child.contentWindow=E
  runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
+ const dispatch=(event,action,value)=>ui[event]({target:{closest:()=>({value,getAttribute:()=>action})}})
+ assert.equal(A.run(`esc("a'b<>&")`),"a&#39;b&lt;&gt;&amp;")
+ dispatch('click','go(1)');assert.equal(A.run('page'),1)
+ dispatch('click','page=1;tabAt(2)');assert.equal(A.run('dailyTab'),2)
+ dispatch('change','f.q=this.value;render()','audit');assert.equal(A.run('f.q'),'audit')
+ A.run(`globalThis.oldRows=data;globalThis.originalDownload=download
+ data=['2026-11-30','2026-12-01','2026-12-31','2027-01-01',''].map((due,i)=>({id:String(i),title:'DateCase'+i,module:mods[2],priority:'高',status:'进行中',due}))
+ download=value=>globalThis.exported=value;f={}`)
+ dispatch('change','f.start=this.value;render()','2026-12-01')
+ dispatch('change','f.end=this.value;render()','2026-12-31')
+ dispatch('click','csv()')
+ assert.equal(A.run("rows().map(t=>t.id).join(',')"),'1,2')
+ assert.equal(A.run("exported.match(/DateCase[0-9]/g).join(',')"),'DateCase1,DateCase2')
+ A.run('data=oldRows;download=originalDownload;f={}')
+ assert.throws(()=>dispatch('click','constructor()'),/未注册/)
+ dispatch('click',"jump('home')")
  console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)
  if(!demo){
   const home=()=>A.get('fh').innerHTML
@@ -184,5 +202,40 @@ if(!demo){
  console.log('PASS asset status and depreciation, immutability, deletion, cutoff and CSV scope')
  `)
 }
+}
+// Exercise rejected submissions in the real editor and iframe message handlers.
+{
+ const A=mock(),E=mock(),events=[],listeners=new Map()
+ let fail=true,writes=0
+ A.desk=(op,k)=>{if(op==='read')return k==='personal'?'1':null
+  if(op==='write'){if(fail)throw Error('database is locked');writes++}
+  if(op==='info')return {items:[]}
+  if(op==='safety')return {stats:{db:1,auto:1,full:1,free:100}}
+ }
+ A.alert=()=>{}
+ for(const c of [A,E])c.addEventListener=(k,f)=>{if(k==='message')listeners.set(c,f)}
+ E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
+ E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
+ const flush=()=>{while(events.length)events.shift()()}
+ for(const file of ['vendor/sax.js','workbook.js','aoa.js','app.js','fusion.js'])A.run(fs.readFileSync(file,'utf8'))
+ A.get('engineering').child.contentWindow=E
+ runHtml(E,fs.readFileSync('engineering.html','utf8'));flush()
+ A.FormData=class extends Map{constructor(){super([['title','保留输入'],['status','进行中'],['module','账务审核']])}}
+ A.run('edit()')
+ const submit=()=>A.get('editor').onsubmit({preventDefault(){}})
+ submit()
+ assert(A.get('pop').open);assert.equal(A.run('draft.title'),'保留输入');assert.equal(A.run('data.length'),0)
+ fail=false;submit()
+ assert.equal(A.run('data.length'),1);assert.equal(A.run('data[0].title'),'保留输入')
+ fail=true
+ E.run(`collectForm=()=>({name:'保留工程'});validateForm=()=>true;openEntityForm('projects');modalOnConfirm()`)
+ flush()
+ assert.equal(E.run('DB.projects.length'),0)
+ assert.equal(E.run('typeof modalOnConfirm'),'function')
+ assert.equal(E.run('entityCommit'),null)
+ fail=false;E.run('modalOnConfirm()');flush()
+ assert.equal(E.run('DB.projects.length'),1);assert.equal(E.run('DB.projects[0].name'),'保留工程')
+ assert.equal(E.run('modalOnConfirm'),null)
+ console.log('PASS task and project input preserved, single retry commit')
 }
 console.log('PASS contract isolation, currency, status, duplicate batch rollback, split and depreciation')

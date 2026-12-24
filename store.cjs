@@ -7,7 +7,7 @@ function verifyVouchers(batches){
   const id=JSON.stringify([key,r.line])
   if(!r.line||ids.has(id))throw Error('凭证行号缺失或重复 '+r.voucher)
   ids.add(id)
-  const signed=x=>String(x||0).startsWith('-')?-Finance.fixed(x.slice(1)):Finance.fixed(x||0)
+  const signed=Finance.signed
   const d=signed(r.debit),c=signed(r.credit)
   if(!!d===!!c)throw Error('凭证借贷方向异常 '+r.voucher)
   sums.set(key,(sums.get(key)||0n)+d-c)
@@ -93,29 +93,56 @@ function validate(v){
  return JSON.stringify({data:v.data,draft:v.draft??null,members,projects,rules,batches,reports,...validateTools(v,rows,str,iso),...engineeringPart(v.engineering)})
 }
 function check(db){
- if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||![1,2].includes(db.prepare('pragma user_version').get().user_version))throw Error('文件损坏或版本不兼容')
+ if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||![1,2,3].includes(db.prepare('pragma user_version').get().user_version))throw Error('文件损坏或版本不兼容')
  let rows=db.prepare('select * from desk').all()
  if(!rows.some(r=>r.k==='deskV1'))throw Error('未找到个人数据')
  for(let r of rows)if(r.k!=='personal'){const v=JSON.parse(rows16.read(db,r.k));validate(v);for(const d of v.docs||[])if(d.hash)bytesFor(db,r.k,d)}
  return rows
 }
+function compareRelease(a,b){
+ const parts=v=>{
+  const m=/^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v)
+  if(!m)throw Error('无法识别数据库版本')
+  return [+m[1],+m[2],+m[3],m[4]?+m[4]:Number.MAX_SAFE_INTEGER]
+ }
+ const x=parts(a),y=parts(b)
+ return x.map((v,i)=>v-y[i]).find(Boolean)||0
+}
 class Store{
- constructor(root,version='2.0.0-beta.4'){
+ constructor(root,version='2.0.0-beta.5'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
  if(fresh&&this.list().length)throw Error('数据库缺失，已保留备份，请先检查数据目录')
  this.dbPath=file;const db=this.db=new DatabaseSync(file)
- db.exec('PRAGMA synchronous=FULL')
+ try{
+ db.exec('PRAGMA busy_timeout=350; PRAGMA synchronous=FULL')
  if(fresh)db.exec(`BEGIN;CREATE TABLE desk(k TEXT PRIMARY KEY,v TEXT NOT NULL);INSERT INTO desk VALUES('deskV1','{"data":[],"draft":null}'),('personal','1');PRAGMA user_version=1;COMMIT`)
  check(db)
- const stamp=path.join(root,'version.txt')
- const legacy=db.prepare('pragma user_version').get().user_version===1
- if(!fresh&&(legacy||!fs.existsSync(stamp)||fs.readFileSync(stamp,'utf8')!==version))this.copy('upgrade')
+ const schemaVersion=db.prepare('pragma user_version').get().user_version
+ const legacy=schemaVersion===1
+ const previous=schemaVersion===3?db.prepare('SELECT version FROM desk_release WHERE id=1').get()?.version:null
+ if(schemaVersion===3&&!previous)throw Error('数据库版本记录缺失')
+ if(previous&&compareRelease(previous,version)>0)throw Error('数据库由较新版本创建，请升级客户端')
+ const changed=previous!==version
+ if(!fresh&&changed)this.copy('upgrade')
+ if(db.prepare('PRAGMA journal_mode=WAL').get().journal_mode!=='wal')throw Error('无法启用并发保护，请检查本地数据目录')
+ db.exec('PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=1000')
+ db.exec('BEGIN IMMEDIATE')
  db.exec('CREATE TABLE IF NOT EXISTS vault(space TEXT, hash TEXT, content BLOB NOT NULL, PRIMARY KEY(space,hash))')
  if(legacy)rows16.migrate(db,validate)
  audit.init(db)
- fs.writeFileSync(stamp,version)
+ if(changed){
+  db.exec('CREATE TABLE IF NOT EXISTS desk_release(id INTEGER PRIMARY KEY CHECK(id=1), version TEXT NOT NULL)')
+  db.prepare('INSERT OR REPLACE INTO desk_release VALUES(1,?)').run(version)
+  db.exec('PRAGMA user_version=3')
+  check(db)
+ }
+ db.exec('COMMIT')
+ }catch(e){
+  try{if(db.isTransaction)db.exec('ROLLBACK')}finally{db.close()}
+  throw e
+ }
  }
  get(k){return rows16.read(this.db,k)}
  file(k,id){
@@ -131,8 +158,17 @@ class Store{
   audit.start(this.db,space,operation).log('操作记录',operation,null,details)
  }
  history(space,query){return audit.list(this.db,space,query)}
+ retryWrite(fn){
+  for(let i=0;;i++){
+   try{return fn()}catch(e){
+    // Only retry an uncommitted operation that has fully rolled back.
+    if(i>=2||this.db.isTransaction||![5,6].includes(e.errcode&255))throw e
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25*(i+1))
+   }
+  }
+ }
  set(k,v,source='日常保存',restore){
-  try{return this.writeChecked(k,v,source,restore)}
+  try{return this.retryWrite(()=>this.writeChecked(k,v,source,restore))}
   catch(err){try{this.event(k,'写入失败',{operation:source,reason:err.message.slice(0,180)})}catch{}throw err}
  }
  writeChecked(k,v,source,restore){
@@ -143,6 +179,7 @@ class Store{
   const {meta,docs,blobs}=decodeCollection(v)
   db.exec('BEGIN IMMEDIATE')
   try{
+   if(restore && (!restore.currentHash||hashFile(this.get(k))!==restore.currentHash))throw Error('当前数据已变化，请重新预检')
    const old=db.prepare('SELECT hash,length(content) AS size FROM vault WHERE space=?').all(k)
    const keep=new Set()
    for(const d of docs)if(d.hash){
@@ -175,15 +212,30 @@ class Store{
  list(){return this.snaps.list().concat(fs.readdirSync(this.dir).filter(n=>re.test(n)).map(name=>({name,type:name.match(re)[1],time:Number(name.match(re)[2])}))).sort((a,b)=>b.time-a.time)}
  copy(type,time=Date.now()){
  if(!['before','upgrade','manual'].includes(type))throw Error('无效备份类型')
- if(free(this.dir)<fs.statSync(this.dbPath).size+1048576)throw Error('空间不足，无法创建完整备份')
+ if(free(this.dir)<this.imageBytes()+1048576)throw Error('空间不足，无法创建完整备份')
  while(fs.existsSync(path.join(this.dir,type+'-'+time+'.sqlite')))time++
- const dest=path.join(this.dir,type+'-'+time+'.sqlite'),tmp=dest+'.tmp'
- if(fs.existsSync(dest))throw Error('备份已存在')
- fs.rmSync(tmp,{force:true})
- this.db.prepare('VACUUM INTO ?').run(tmp)
- const test=new DatabaseSync(tmp,{readOnly:true})
- try{check(test)}finally{test.close()}
- fs.renameSync(tmp,dest)
+ const dest=path.join(this.dir,type+'-'+time+'.sqlite')
+ this.withImage(tmp=>{
+  if(fs.existsSync(dest))throw Error('备份已存在')
+  fs.renameSync(tmp,dest)
+ })
+ }
+ imageBytes(){
+  return this.db.prepare('PRAGMA page_count').get().page_count*this.db.prepare('PRAGMA page_size').get().page_size
+ }
+ // WAL can contain committed pages not yet present in the main database file.
+ withImage(use){
+  const tmp=path.join(this.dir,require('node:crypto').randomUUID()+'.image.tmp')
+  try{
+   this.db.prepare('VACUUM INTO ?').run(tmp)
+   const test=new DatabaseSync(tmp,{readOnly:true})
+   try{check(test)}finally{test.close()}
+   use(tmp)
+  }finally{fs.rmSync(tmp,{force:true})}
+ }
+ snapshot(types,time){
+  if(free(this.dir)<this.imageBytes()*2+16777216)throw Error('空间不足，保留现有快照')
+  this.withImage(tmp=>this.snaps.create(tmp,types,time))
  }
  tick(time=Date.now()){
   const items=this.snaps.list(),d=new Date(time)
@@ -192,15 +244,13 @@ class Store{
   const cut={hour:time-3600000+1,day:+start,week:+week,month:+new Date(d.getFullYear(),d.getMonth(),1)}
   const types=Object.keys(cut).filter(k=>!items.some(x=>x.type===k&&x.time>=cut[k]))
   if(types.length){
-   check(this.db)
-   this.snaps.create(this.dbPath,types,time)
+   this.snapshot(types,time)
   }
  }
  checkpoint(){
-  check(this.db)
   let time=Date.now()
   while(fs.existsSync(this.snaps.entry('operation-'+time+'.snap')))time++
-  this.snaps.create(this.dbPath,['operation'],time)
+  this.snapshot(['operation'],time)
  }
  retention(cfg,token,commit=false){
   const s=this.snaps,old=s.cfg
@@ -232,12 +282,12 @@ class Store{
  stats(){
   const s=this.snaps,p=s.plan()
   const full=this.list().filter(a=>a.name.endsWith('.sqlite')).reduce((n,a)=>n+fs.statSync(path.join(this.dir,a.name)).size,0)
-  return {db:fs.statSync(this.dbPath).size,auto:p.total,full,free:free(this.dir),config:s.cfg,release:p.release,count:p.remove.length,over:p.over}
+  return {db:fs.statSync(this.dbPath).size+(fs.statSync(this.dbPath+'-wal',{throwIfNoEntry:false})?.size||0),auto:p.total,full,free:free(this.dir),config:s.cfg,release:p.release,count:p.remove.length,over:p.over}
  }
  draftOnly(k,draft){
   if(!['deskV1','exampleV1'].includes(k))throw Error('无效空间')
   validate({data:[],draft})
-  if(!this.db.prepare("update desk set v=json_set(v,'$.draft',json(?)) where k=?").run(JSON.stringify(draft),k).changes)throw Error('找不到工作空间')
+  if(!this.retryWrite(()=>this.db.prepare("update desk set v=json_set(v,'$.draft',json(?)) where k=?").run(JSON.stringify(draft),k).changes))throw Error('找不到工作空间')
  }
  backupData(name){
  if(!this.list().some(r=>r.name===name))throw Error('找不到备份')
@@ -263,19 +313,29 @@ class Store{
  for(const d of docs)if(d.hash&&!blobs.has(d.hash)){
   try{bytesFor(this.db,'deskV1',d)}catch{throw Error('归档附件缺失或损坏：'+d.filename)}
  }
- const summarize=e=>{
+ const summarize=record=>{
+  const e=record.engineering
+  const voucher=(record.batches||[]).filter(b=>b.kind===1).reduce((n,b)=>n+b.records.length,0)
+  const rows=Object.values(e||{}).reduce((n,a)=>n+(Array.isArray(a)?a.length:0),0)
+  const prefix='事项 '+(record.data||[]).length+' 条 · 草稿 '+(record.draft?1:0)+' 条 · 凭证明细 '+voucher+' 行 · 工程记录 '+rows+' 条 · 附件 '+(record.docs||[]).filter(d=>d.hash||d.payload).length+' 份 · '
+
   const totals=new Map()
   for(const a of e?.allocations||[])if(!a.voided)totals.set(a.currency,(totals.get(a.currency)||0n)+BigInt(a.cents))
-  return (e?.payables?.length||0)+' 笔应付，'+(e?.allocations||[]).filter(a=>!a.voided).length+' 笔有效核销 · '+([...totals].map(([c,n])=>c+' '+require('./aoa.js').fmt(n*100000000n)).join(' / ')||'无核销')
+  return prefix+(e?.payables?.length||0)+' 笔应付，'+(e?.allocations||[]).filter(a=>!a.voided).length+' 笔有效核销 · '+([...totals].map(([c,n])=>c+' '+require('./aoa.js').fmt(n*100000000n)).join(' / ')||'无核销')
  }
- return {hash:hashFile(value),before:summarize(JSON.parse(this.get('deskV1')).engineering),after:summarize(input.engineering),logs:input.auditTrail?.logs?.length||0}
+ const current=this.get('deskV1')
+ return {hash:hashFile(value),currentHash:hashFile(current),before:summarize(JSON.parse(current)),after:summarize(input),logs:input.auditTrail?.logs?.length||0}
 
  }
- replace(value,source='完整导入',file='JSON',reason='手动恢复'){
- let trail
- try{this.preview(value);trail=audit.inspect(JSON.parse(value));this.copy('before')}
+ replace(value,source='完整导入',file='JSON',reason='手动恢复',expected){
+ let trail,plan
+ try{
+  plan=this.preview(value)
+  if(expected&&(expected.hash!==plan.hash||expected.currentHash!==plan.currentHash))throw Error('备份或当前数据已变化，请重新预检')
+  trail=audit.inspect(JSON.parse(value));this.copy('before')
+ }
  catch(e){try{this.event('deskV1','恢复失败',{file,reason:e.message.slice(0,150)})}catch{}throw e}
- this.set('deskV1',value,source,{trail,file,reason,hash:hashFile(value)})
+ this.set('deskV1',value,source,{trail,file,reason,hash:plan.hash,currentHash:plan.currentHash})
  }
 }
 module.exports=Store

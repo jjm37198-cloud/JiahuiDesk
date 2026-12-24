@@ -4,3 +4,4 @@ contextBridge.exposeInMainWorld('desk',(...args)=>{
  if(response.error)throw Error(response.error)
  return response.value
 })
+contextBridge.exposeInMainWorld('deskAsync',(op,k,v)=>ipcRenderer.invoke('desk-maintain',op,k,v))

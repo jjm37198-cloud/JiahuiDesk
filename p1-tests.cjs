@@ -1,0 +1,43 @@
+'use strict'
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict')
+const money=require('./finance.js'),Store=require('./store.cjs'),background=require('./maintenance.cjs')
+for(const x of [-32.51,'-32.51'])assert.equal(money.signed(x),-3251n)
+for(const x of [NaN,Infinity,'-0.001',false,{},'--1','-','1e4'])assert.throws(()=>money.signed(x),/复核/)
+assert.equal(money.signed(0),0n)
+const read=f=>fs.readFileSync(f,'utf8')
+const pkg=require('./package.json'),lock=require('./package-lock.json')
+assert.equal(lock.version,pkg.version)
+assert.deepEqual(lock.packages[''].devDependencies,pkg.devDependencies)
+for(const [k,v] of Object.entries(lock.packages))if(k){
+ assert(v.integrity||/#[a-f0-9]{40}$/.test(v.resolved),k)
+}
+const workflow=read('.github/workflows/windows.yml')
+const actions=workflow.match(/uses: .+/g)
+assert.equal(actions.length,3)
+for(const a of actions)assert.match(a,/@[a-f0-9]{40} /)
+assert(read('build.ps1').includes('npm.cmd ci')&&read('build.ps1').includes('Get-AuthenticodeSignature'))
+for(const f of ['index.html','app.js','fusion.js'])assert(!/\son\w+="/.test(read(f)),f)
+assert(read('index.html').includes("script-src-attr 'none'"))
+assert(!read('index.html').includes("frame-src 'self' file:"))
+for(const f of ['maintenance.cjs','ui-events.js'])assert(pkg.build.files.includes(f))
+async function test(){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'p1-')),s=new Store(dir)
+ try{
+  const original=s.businessJSON(),file=path.join(dir,'export.json')
+  assert.throws(()=>background(s,'write'),/无效/)
+  assert(await background(s,'manual'))
+  const copy=s.list().find(r=>r.type==='manual')
+  assert(copy)
+  const preview=await background(s,'preview',copy.name,'restore')
+  assert.equal(preview.hash,s.preview(s.backupData(copy.name)).hash)
+  assert.equal(await background(s,'health16'),s.health())
+  await background(s,'exportLocal',file)
+  assert.equal(read(file),s.exportJSON())
+  await assert.rejects(background(s,'exportLocal',file),/新的/)
+  await assert.rejects(background(s,'preview','{bad'))
+  assert.equal(s.businessJSON(),original)
+  assert.equal(read(file),s.exportJSON())
+  console.log('PASS signed money, lock, workflow, CSP, worker backup, preview, export, failure isolation')
+ }finally{s.db.close();fs.rmSync(dir,{recursive:true,force:true})}
+}
+test().catch(e=>{console.error(e);process.exitCode=1})

@@ -67,14 +67,15 @@ function read(db,k){
  return JSON.stringify({...v,reminder,engineering})
 }
 function migrate(db,validate){
- db.exec('BEGIN IMMEDIATE')
+ const outer=db.isTransaction
+ if(!outer)db.exec('BEGIN IMMEDIATE')
  try{
   const rows=db.prepare("select k,v from desk where k<>'personal'").all()
   schema(db)
   for(const {k,v} of rows)sync(db,k,validate(JSON.parse(v)))
   db.exec('PRAGMA user_version=2')
   for(const {k,v} of rows)if(read(db,k)!==validate(JSON.parse(v)))throw Error('迁移内容校验失败')
-  db.exec('COMMIT')
+  if(!outer)db.exec('COMMIT')
  }catch(e){rollback(db,e)}
 }
 function rollback(db,error){

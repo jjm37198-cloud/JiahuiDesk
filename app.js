@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),paths=['M3 5l9-3 9 3-9 4zM3 10l9 4 9-4M3 15l9 5 9-5','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6','M2 6v14h20V8H11L9 4H2z','M15 21v-3a6 4 0 0 0-12 0v3M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 5q6 3 0 6M17 14q5 1 4 7','M4 3v18h17M8 16v-5m5 5V6m5 10V9','M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0','M12 4v16M4 12h16','M12 3a9 9 0 1 0 .01 0M12 7v6l4 2','M12 3a9 9 0 1 0 .01 0M8 12l3 3 5-6','M12 3a9 9 0 1 0 .01 0M12 7v6m0 4v-.3','M5 5l14 14M19 5L5 19']
+const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll("'",'&#39;').replaceAll('>','&gt;'),paths=['M3 5l9-3 9 3-9 4zM3 10l9 4 9-4M3 15l9 5 9-5','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6','M2 6v14h20V8H11L9 4H2z','M15 21v-3a6 4 0 0 0-12 0v3M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 5q6 3 0 6M17 14q5 1 4 7','M4 3v18h17M8 16v-5m5 5V6m5 10V9','M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0','M12 4v16M4 12h16','M12 3a9 9 0 1 0 .01 0M12 7v6l4 2','M12 3a9 9 0 1 0 .01 0M8 12l3 3 5-6','M12 3a9 9 0 1 0 .01 0M12 7v6m0 4v-.3','M5 5l14 14M19 5L5 19']
 const icon=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[n]+'"/></svg>',pages=['首页总览','日常工作','项目管理','团队管理','工作复盘','数据备份','周期工作','Excel 导入','工作月报','月度检查','固定资料库'],mods=['账务审核','台账归集','台账核对','经营分析报表','SAP项目','项目会议','项目笔记','项目待办事项','会议纪要','阶段成果','考评','工作检查','知识分享','模块掌握情况'],group=m=>mods.indexOf(m)<4?1:mods.indexOf(m)<10?2:3,states=['待开始','进行中','已完成'],pri=['高','中','低'],colors=['#7255ea','#347be6','#149974','#e65763','#de891c','#74809a'],tone=i=>'--c:'+colors[i]+';--bg:'+colors[i]+'14',day=(n=0)=>{let d=new Date();d.setDate(d.getDate()+n);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)},now=()=>new Date().toLocaleString('zh-CN',{hour12:false})
 let demo=desk('read','personal')!=='1',page=0,f={focus:0},data=[],draft=null
 const key=()=>demo?'exampleV1':'deskV1',seed=()=>['审核本月费用报销凭证','核对应收账款明细与总账','整理 SAP 蓝图评审会议纪要','汇总各部门费用台账','编制月度经营分析报表','检查固定资产盘点表','确认 SAP 科目映射关系','分享月末结账检查清单','归档银行回单','复核上月结账凭证','完成项目阶段验收','更新团队分工表'].map((title,i)=>({id:'s'+i,title,module:mods[[0,2,8,1,3,11,7,12,1,0,9,13][i]],project:[2,6,10].includes(i)?'SAP项目':i===5?'资产盘点':'月度结账',owner:['我','林悦','陈明','我'][i%4],due:day([-1,0,0,1,2,3,4,6,-1,-2,-3,-4][i]),priority:pri[[0,0,1,1,0,2,1,2][i]??1],status:states[i>=8?2:i%2],done:i>=8?day(7-i):'',created:day(-7),history:''}))
@@ -34,13 +34,13 @@ function memberPanel(){
    const skills=m.skills.map(([mod,level])=>'<span style="'+tone([5,1,0,2,2][grades.indexOf(level)])+'">'+esc(mod)+' · '+esc(level)+'</span>').join('')
    return '<tr><td><div class="row"><i style="'+tone(i%6)+'">'+esc(Array.from(m.name)[0])+'</i><div class="person-name"><b>'+esc(m.name)+'</b><small>'+esc(m.role||'未填岗位')+'</small></div></div></td>'+
     '<td><div class="skills">'+(skills||'<small>待补充</small>')+'</div></td>'+
-    '<td><button class="person-link" onclick="personTasks('+i+')" title="查看该人员的所有事项">'+done+' / '+tasks.length+' 项</button></td>'+
-    '<td><div class="row actions">'+(showArchive?'':'<button onclick="memberEdit('+i+')">编辑</button>')+'<button onclick="memberState('+i+')">'+(showArchive?'恢复':'归档')+'</button></div></td></tr>'
+    '<td><button class="person-link" data-ui-click="personTasks('+i+')" title="查看该人员的所有事项">'+done+' / '+tasks.length+' 项</button></td>'+
+    '<td><div class="row actions">'+(showArchive?'':'<button data-ui-click="memberEdit('+i+')">编辑</button>')+'<button data-ui-click="memberState('+i+')">'+(showArchive?'恢复':'归档')+'</button></div></td></tr>'
  }).join('')
  return '<div class="panel roster"><div class="row"><h3>团队成员 <small>（'+count+' 人）</small></h3>'+
- '<button class="flat push" onclick="showArchive=!showArchive;render()">'+(showArchive?'返回在用名单':'已归档（'+(members.length-count)+'）')+'</button></div>'+
+ '<button class="flat push" data-ui-click="showArchive=!showArchive;render()">'+(showArchive?'返回在用名单':'已归档（'+(members.length-count)+'）')+'</button></div>'+
  (rows?'<div class=scroll><table><thead><tr><th>姓名 / 岗位</th><th>负责模块与掌握程度</th><th>完成 / 全部</th><th>操作</th></tr></thead><tbody>'+rows+'</tbody></table></div><small>点击事项数量，查看该成员在所有模块的工作。</small>':
- showArchive?'<p class=muted>暂无归档人员。</p>':'<div class="empty-list"><i>'+icon(4)+'</i><h3>添加第一位团队成员</h3><p>只填姓名就能保存。新建事项时，可直接在负责人列表里选人。</p><button class=primary onclick="memberEdit()">'+icon(7)+'添加人员</button></div>')+'</div>'
+ showArchive?'<p class=muted>暂无归档人员。</p>':'<div class="empty-list"><i>'+icon(4)+'</i><h3>添加第一位团队成员</h3><p>只填姓名就能保存。新建事项时，可直接在负责人列表里选人。</p><button class=primary data-ui-click="memberEdit()">'+icon(7)+'添加人员</button></div>')+'</div>'
 }
 function memberState(i){
  const m=members[i]
@@ -133,12 +133,12 @@ function load(){
  }
  selectedProject='SAP项目';syncProject();showArchive=false;render()}
 function write(k,v,source){try{desk('write',k,v,source);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
-function save(source){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering}),source))return true;load();return false}
+function save(source,onFailure){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering}),source))return true;if(onFailure)onFailure();else load();return false}
 
 
 function switchMode(){if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
 
-const opts=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join(''),late=r=>r.status!==states[2]&&r.due&&(r.due<day()||r.due===day()&&r.clock&&r.clock<=new Date().toTimeString().slice(0,5)),unique=k=>[...new Set([...(k==='owner'?members.filter(m=>!m.archived).map(m=>m.name):[]),...data.map(r=>r[k]).filter(Boolean)])],filter=(k,title,a)=>'<select aria-label="'+title+'" onchange="f.'+k+'=this.value;render()"><option value="">'+title+'</option>'+opts(a,f[k])+'</select>'
+const opts=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join(''),late=r=>r.status!==states[2]&&r.due&&(r.due<day()||r.due===day()&&r.clock&&r.clock<=new Date().toTimeString().slice(0,5)),unique=k=>[...new Set([...(k==='owner'?members.filter(m=>!m.archived).map(m=>m.name):[]),...data.map(r=>r[k]).filter(Boolean)])],filter=(k,title,a)=>'<select aria-label="'+title+'" data-ui-change="f.'+k+'=this.value;render()"><option value="">'+title+'</option>'+opts(a,f[k])+'</select>'
 // 各工作区只共享记录和筛选条件。页面操作有各自的默认模块。
 let projects=[],selectedProject='',dailyTab=0,projectTab=-1,teamTab=-1
 const projectNames=()=>[...new Set([...projects.map(x=>x.name),...data.map(t=>t.project).filter(Boolean),'SAP项目'])]
@@ -186,7 +186,7 @@ function rows(){
 }
 const newNames=['新建审核','归集台账','新建核对','新增报表','记录项目进展','安排会议','写项目笔记','添加待办','写会议纪要','登记成果','新建考评','登记检查','记录分享','记录掌握情况']
 const currentModule=()=>page===1?dailyTab:page===2?(projectTab<0?7:projectTab):page===3?(teamTab<0?11:teamTab):Math.max(0,mods.indexOf(f.module))
-function button(label,action,style=''){return '<button type="button" class="'+style+'" onclick="'+esc(action)+'">'+label+'</button>'}
+function button(label,action,style=''){return '<button type="button" class="'+style+'" data-ui-click="'+esc(action)+'">'+label+'</button>'}
 const plus=(title,action,style='primary')=>button(icon(7)+title,action,style)
 function tabs(items,tab){
  return '<nav class=strip>'+items.map(([i,title])=>button(title,'tabAt('+i+')',i===tab?'on':'')).join('')+'</nav>'
@@ -198,13 +198,13 @@ function toolsBar(){
   (page!==4?filter('status','全部状态',[...states,'已逾期']):'')
  return '<nav class=filters>'+controls+(page===0?'':button('更多筛选','f.more=!f.more;render()',f.more?'on':'')+button('导出 CSV','csv()','flat'))+(page!==0&&Object.keys(f).some(k=>!['more','focus'].includes(k))?button('重置','f={focus:f.focus};render()','flat'):'')+
   (f.more?'<div class="row more">'+filter('priority','全部优先级',pri)+
-  '<input placeholder="搜索标题、备注…" value="'+esc(f.q)+'" onchange="f.q=this.value;render()"><select aria-label="日期类型" onchange="f.date=this.value;render()">'+['due','created','done'].map((k,i)=>'<option value="'+k+'" '+(f.date===k?'selected':'')+'>'+['截止日期','创建日期','完成日期'][i]+'</option>').join('')+'</select>'+
-  ['start','end'].map((k,i)=>'<label>'+['从','至'][i]+'<input type=date value="'+esc(f[k])+'" onchange="f.'+k+'=this.value;render()"></label>').join('')+'</div>':'')+'</nav>'
+  '<input placeholder="搜索标题、备注…" value="'+esc(f.q)+'" data-ui-change="f.q=this.value;render()"><select aria-label="日期类型" data-ui-change="f.date=this.value;render()">'+['due','created','done'].map((k,i)=>'<option value="'+k+'" '+(f.date===k?'selected':'')+'>'+['截止日期','创建日期','完成日期'][i]+'</option>').join('')+'</select>'+
+  ['start','end'].map((k,i)=>'<label>'+['从','至'][i]+'<input type=date value="'+esc(f[k])+'" data-ui-change="f.'+k+'=this.value;render()"></label>').join('')+'</div>':'')+'</nav>'
 }
 const blank=msg=>'<div class=blank>'+msg+'</div>'
 const badge=t=>'<span class=tag style="'+tone([3,4,5][pri.indexOf(t.priority)])+'">'+t.priority+'</span>'
 const dueText=t=>'<span class="'+(late(t)?'danger':'')+'">'+esc((t.due===day()?'今天':t.due||'无截止日')+' '+(t.clock||''))+'</span>'
-const stateControl=t=>'<select class=state aria-label="事项状态" style="'+tone([5,1,2][states.indexOf(t.status)])+'" onchange="change('+data.indexOf(t)+',this.selectedIndex)">'+opts(states,t.status)+'</select>'
+const stateControl=t=>'<select class=state aria-label="事项状态" style="'+tone([5,1,2][states.indexOf(t.status)])+'" data-ui-change="change('+data.indexOf(t)+',this.selectedIndex)">'+opts(states,t.status)+'</select>'
 const openTask=(t,sub='')=>button('<b>'+esc(t.title)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':''),'edit('+data.indexOf(t)+')','task-title')
 // 主状态继续兼容旧数据；跟进环节用于主管自己的工作记录。
 const stages=['常规办理','待我复核','待反馈','待整改']
@@ -345,9 +345,14 @@ function act(i){
  form.onsubmit=e=>{
   e.preventDefault()
   const a=new FormData(form)
-  const warning=applyFlow(t,a.get('op'),a.get('opinion'),a.get('followDate'))
+  const proposed={...t}
+  const warning=applyFlow(proposed,a.get('op'),a.get('opinion'),a.get('followDate'))
   if(warning){$('flowError').textContent=warning;return}
-  if(save()){p.close();render()}else p.close()
+  const index=data.findIndex(r=>r.id===t.id)
+  if(index<0||data[index]!==t)return alert('事项已变化，请复核后再办理')
+  data[index]=proposed
+  if(save(undefined,()=>{data[index]=t})){p.close();render()}
+  else $('flowError').textContent='未保存，输入已保留，请重试'
  }
  p.showModal()
 }
@@ -482,7 +487,7 @@ function slice14(list){
 function pages14(list){return pager14(pageSlice,list.length,'pageSlice')}
 function render(){
  if(typeof fusionPersonal==="function")fusionPersonal(page);
- if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 1.7 β1</small>'
+ if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" data-ui-click="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 1.7 β1</small>'
  $('crumb').textContent='独立试用库　 /　 '+pages[page];$('mode').textContent=demo?'示例模式 · 开始使用':'查看示例'
  const shortcut=page===10?plus('添加资料','docEditor()'):page===9?button('预览月度提醒','showReminder(true)')+plus('新建事项','edit()'):page===6?plus('新建规则','openRule()'):page===4?button('生成工作月报','go(8)','primary'):page===1?button('Excel 导入','go(7)','quick'):page===3?plus('添加人员','memberEdit()'):page===2?plus('新建项目','projectInfo()'):page===0?button('添加人员','memberEdit()','quick')+button('分配工作','delegateTask()','quick'):''
  const create=page>=4||page===3?'':plus(page===0?'新建事项':newNames[currentModule()],'edit()',page===0||page===1?'primary':'')
@@ -545,9 +550,9 @@ if(!resume&&draft?.id&&draft.id===data[j]?.id)resume=true
 if(!resume&&draft){if(!confirm('放弃现有草稿，打开新编辑？'))return;draft=null;if(!save())return}
 let old=data[j],r=resume?{...draft}:old?{...old}:{module:mods[currentModule()],owner:available().includes(f.owner)?f.owner:'我',priority:'中',status:states[0],project:page===2?selectedProject:f.project||'',due:day(),...preset}
 function inputs(obj){return Object.entries(obj).map(([k,v])=>{
- if(k==='owner')return '<div class="owner-control"><label>负责人<select name=owner aria-label="负责人" required>'+opts(available(r.owner),r.owner||'我')+'</select></label><button type=button class=quick onclick="memberEdit(-1,true)">＋ 添加人员</button></div>'
+ if(k==='owner')return '<div class="owner-control"><label>负责人<select name=owner aria-label="负责人" required>'+opts(available(r.owner),r.owner||'我')+'</select></label><button type=button class=quick data-ui-click="memberEdit(-1,true)">＋ 添加人员</button></div>'
  let a={module:mods,priority:pri,status:states,flow:stages}[k],wide=['title','note','review','link'].includes(k);return '<label class="'+(wide?'full':'')+'">'+v+(a?'<select name="'+k+'">'+opts(a,r[k])+'</select>':['note','review'].includes(k)?'<textarea name="'+k+'">'+esc(r[k])+'</textarea>':'<input name="'+k+'" type="'+({due:'date',clock:'time',nextCheck:'date',link:'url'}[k]||'text')+'" '+(k==='title'?'required pattern=".*\\S.*"':k==='link'?'pattern="https?://.+" placeholder="https://"':'')+' list="list'+k+'" value="'+esc(r[k])+'">'+(k==='project'?'<datalist id=list'+k+'>'+opts(projectNames())+'</datalist>':''))+'</label>'}).join('')}
-let p=$('pop');p.innerHTML='<div class=row><h3>'+(r.id?'事项详情':preset.flow==='待反馈'?'分配工作':newNames[mods.indexOf(r.module)]||'新建事项')+(demo?' · 示例模式':'')+'</h3><button class="push flat" onclick="pop.close()">'+icon(11)+'</button></div><form id=editor>'+inputs(Object.fromEntries(Object.entries(fields).slice(0,10)))+'<small class=full>'+(demo?'示例模式不自动提醒。':reminder.timed===false?'单项提醒已关闭，可到「月度检查 → 提醒设置」开启。':'同时填写截止日期和时刻，保存后将在本机到点提醒。')+'待反馈和待整改可设置跟进日期。</small><div id=dynamic class=full>'+moduleFields(r)+'</div>'+inputs({link:fields.link,note:fields.note,review:fields.review})+(/^https?:\/\//.test(r.link)?'<a target=_blank rel=noreferrer href="'+esc(r.link)+'">打开资料</a>':'')+'<div class=full style="white-space:pre-wrap;font-size:14px">'+esc(r.history|| (r.done?'完成于 '+r.done:''))+'</div><div class="row full">'+(r.id?'<button type=button class=danger id=del>删除</button>':'')+'<button type=button class=push id=cancel>放弃草稿</button><button class=primary>保存事项</button></div></form>'
+let p=$('pop');p.innerHTML='<div class=row><h3>'+(r.id?'事项详情':preset.flow==='待反馈'?'分配工作':newNames[mods.indexOf(r.module)]||'新建事项')+(demo?' · 示例模式':'')+'</h3><button class="push flat" data-ui-click="pop.close()">'+icon(11)+'</button></div><form id=editor>'+inputs(Object.fromEntries(Object.entries(fields).slice(0,10)))+'<small class=full>'+(demo?'示例模式不自动提醒。':reminder.timed===false?'单项提醒已关闭，可到「月度检查 → 提醒设置」开启。':'同时填写截止日期和时刻，保存后将在本机到点提醒。')+'待反馈和待整改可设置跟进日期。</small><div id=dynamic class=full>'+moduleFields(r)+'</div>'+inputs({link:fields.link,note:fields.note,review:fields.review})+(/^https?:\/\//.test(r.link)?'<a target=_blank rel=noreferrer href="'+esc(r.link)+'">打开资料</a>':'')+'<div class=full style="white-space:pre-wrap;font-size:14px">'+esc(r.history|| (r.done?'完成于 '+r.done:''))+'</div><div class="row full">'+(r.id?'<button type=button class=danger id=del>删除</button>':'')+'<button type=button class=push id=cancel>放弃草稿</button><button class=primary>保存事项</button></div></form>'
 let form=$('editor'),read=()=>({...r,...Object.fromEntries(new FormData(form))})
 recalc(form)
 form.oninput=e=>{
@@ -557,8 +562,8 @@ form.oninput=e=>{
   try{desk('draft16',key(),draft);$('saved').textContent='✓ 草稿已保存'}catch(err){$('saved').textContent='草稿未保存';alert(err.message)}
  }else save()
 }
-$('cancel').onclick=()=>{draft=null;save();p.close()}
-if(r.id)$('del').onclick=()=>{if(confirm('确认删除此事项？系统会先创建备份。')){if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，已取消删除：'+e.message);return}}data=data.filter(x=>x.id!==r.id);draft=null;save();p.close()}}
+$('cancel').onclick=()=>{const pending=draft;draft=null;if(save(undefined,()=>{draft=pending}))p.close()}
+if(r.id)$('del').onclick=()=>{if(confirm('确认删除此事项？系统会先创建备份。')){if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，已取消删除：'+e.message);return}}const original=data,pending=draft;data=data.filter(x=>x.id!==r.id);draft=null;if(save(undefined,()=>{data=original;draft=pending}))p.close()}}
 form.onsubmit=e=>{e.preventDefault();recalc(form);let x=read();x.project=(x.project||'').trim();let idx=data.findIndex(y=>y.id===x.id),s=x.status;
  if(s===states[2]&&!data[idx]?.done&&(needsReview(data[idx]||x)||waiting(data[idx]||x)||exception(data[idx]||x)||needsReview(x)||waiting(x)||exception(x))){
   alert('有待复核、跟进或未结差异。请先保存为进行中，再从首页的「全部事项」办理并记录结果。');return
@@ -569,7 +574,10 @@ form.onsubmit=e=>{e.preventDefault();recalc(form);let x=read();x.project=(x.proj
    if(x.flow!==data[idx]?.flow)x.history+=now()+'　'+x.flow+'（经办人 '+x.owner+'）\n'
  }
  if(x.flow!==stages[2]&&x.flow!==stages[3])x.nextCheck=''
- update(x,s);if(idx<0){x.id=crypto.randomUUID();x.created=day();data.unshift(x)}else data[idx]=x;draft=null;if(save()){selectSaved(x);p.close()}else alert('保存失败，请先下载备份')}
+ const original=data,pending=read();data=data.slice()
+ update(x,s);if(idx<0){x.id=crypto.randomUUID();x.created=day();data.unshift(x)}else data[idx]=x;draft=null
+ if(save(undefined,()=>{data=original;draft=pending})){selectSaved(x);p.close()}
+ else $('saved').textContent='未写入，输入已保留，请重试后再关闭'}
 p.onclose=render;p.showModal()
 }
 function download(v,ext){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([v]));a.download='佳慧个人工作台'+(demo?'示例':'')+day()+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
@@ -953,7 +961,7 @@ function aoExport(){
 function aoView(){
  const seen=new Set(),n=aoResult.filter(r=>r[4]!=='一致').length
  return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>选择两份同年 1 月至当月的 .xlsx 首表。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
- [0,1].map(i=>{const b=aoPair[i];return '<div class=file-zone><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?b.name:'待选择')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':'')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden type=file accept=".xlsx" id=ao'+i+' onchange="aoFile('+i+',this.files[0])"></div>'}).join('')+
+ [0,1].map(i=>{const b=aoPair[i];return '<div class=file-zone><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?b.name:'待选择')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':'')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
  (aoMsg?'<p class=callout>'+esc(aoMsg)+'</p>':'')+
  faultTable()+(aoResult.length?'<div class=row><h3>待核对 '+n+' / '+aoResult.length+' 项</h3>'+button('导出全部核对结果','aoExport()','push')+(aoRead?'':button('保存双表','aoCommit()','primary'))+'</div><p>按供应商名称精确匹配，借正贷负。核对期初、累计借贷和余额表平衡关系，同时检查明细逐行滚动余额。差额为余额表减明细账。优先展示差异，最多预览 100 行。</p><div class=scroll><table style="white-space:nowrap">'+[aoHead,...aoResult.slice(0,100)].map((r,j)=>'<tr>'+r.map(v=>j?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')+
  '</div><div class="panel section14"><h3>累计快照</h3><p>各月独立保存，不跨月相加，不计入常规工作月报。</p>'+batches.map((b,i)=>{
@@ -967,11 +975,11 @@ function importView(){
  const s=importState
  return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 年初累计 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+button('下载示例','importTemplate(true)')+(demo?button('直接载入示例','trySample()','primary'):'')+'</div>'+
  '<div class=file-zone><i>'+icon(6)+'</i><div><b>'+esc(s?.name||'Excel 工作簿或 CSV')+'</b><small>支持 .xlsx 和 .csv，最多 20 MB、10,000 行。文件仅在本机解析。</small></div>'+
- button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+'<input hidden type=file id=importFile accept=".xlsx,.csv" onchange="openImport(this.files[0])"></div>'+
+ button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+'<input hidden type=file id=importFile accept=".xlsx,.csv" data-ui-change="openImport(this.files[0])"></div>'+
  (importMessage?'<p class=callout role=status>'+esc(importMessage)+'</p>':'')+
- (s?.wb?'<div class="import-settings"><label>工作表<select onchange="readSheet(Number(this.value))">'+s.wb.names.map((name,i)=>'<option value="'+i+'" '+(i===s.sheet?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>'+
- '<label>导入到<select onchange="remap(Number(this.value),null)">'+optsIndexed(kinds14,s.kind)+'</select></label>'+
- '<label>表头行<select onchange="remap(null,Number(this.value))">'+optsIndexed((s.raw||[]).slice(0,50).map(r=>'第 '+r.number+' 行 · '+r.cells.filter(c=>c?.text)[0]?.text.slice(0,12)),s.header)+'</select></label></div>':'')+
+ (s?.wb?'<div class="import-settings"><label>工作表<select data-ui-change="readSheet(Number(this.value))">'+s.wb.names.map((name,i)=>'<option value="'+i+'" '+(i===s.sheet?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>'+
+ '<label>导入到<select data-ui-change="remap(Number(this.value),null)">'+optsIndexed(kinds14,s.kind)+'</select></label>'+
+ '<label>表头行<select data-ui-change="remap(null,Number(this.value))">'+optsIndexed((s.raw||[]).slice(0,50).map(r=>'第 '+r.number+' 行 · '+r.cells.filter(c=>c?.text)[0]?.text.slice(0,12)),s.header)+'</select></label></div>':'')+
  (s?.raw?.length?renderMapping(s):'<p class=muted>工作事项会进入待办列表。凭证和科目余额按批次保存，不会生成待办。可选表头行和字段，分工作表导入。</p>')+
  '</div><div class="panel section14"><div class=row><h3>导入历史</h3><small>共 '+batches.filter(b=>!b.aoa).length+' 批</small></div>'+batchHistory()+'</div>'
 }
@@ -1018,10 +1026,10 @@ function renderMapping(s){
  const duplicateRule=['有外部编号按编号去重，否则按名称、模块、负责人、截止日、期间、项目、核对对象、核算主体、凭证和科目去重。','按核算主体、期间、凭证字号和分录行号去重。借贷金额至少填一项。','按核算主体、期间、科目编码、币种、部门、往来单位、辅助核算去重。'][kind]
  const mapped=Object.keys(s.map).length
  const controls=keys14[kind].map(k=>'<label>'+labels14[k]+(required14[kind].includes(k)?' *':'')+
- '<select onchange="mapColumn(\''+k+'\',this.value)"><option value="">不导入</option>'+header.cells.map((c,j)=>c?.text?'<option value="'+j+'" '+(s.map[k]===j?'selected':'')+'>'+(j+1)+' · '+esc(c.text)+'</option>':'').join('')+'</select></label>').join('')
- const review=extraColumns(s).map(j=>'<label style="display:block"><input type="checkbox" '+(s.ignored?.has(j)?'checked':'')+' onchange="if(this.checked)importState.ignored.add('+j+');else importState.ignored.delete('+j+');render()">已核对，忽略第 '+(j+1)+' 列 · '+esc(header.cells[j]?.text||'无表头')+'</label>').join('')
+ '<select data-ui-change="mapColumn(\''+k+'\',this.value)"><option value="">不导入</option>'+header.cells.map((c,j)=>c?.text?'<option value="'+j+'" '+(s.map[k]===j?'selected':'')+'>'+(j+1)+' · '+esc(c.text)+'</option>':'').join('')+'</select></label>').join('')
+ const review=extraColumns(s).map(j=>'<label style="display:block"><input type="checkbox" '+(s.ignored?.has(j)?'checked':'')+' data-ui-change="if(this.checked)importState.ignored.add('+j+');else importState.ignored.delete('+j+');render()">已核对，忽略第 '+(j+1)+' 列 · '+esc(header.cells[j]?.text||'无表头')+'</label>').join('')
  const lead=review+'<p class=muted>'+duplicateRule+' 重复键不覆盖旧记录。'+(kind===0?' 空白负责人默认为我，模块默认为账务审核，金额成对出现时默认为台账核对。未填创建日期时，按完成日期或导入日期记入新增。':' 空白币种默认 CNY，请核对辅助核算列。')+'</p>'+
- '<details '+(error||s.mapOpen?'open':'')+' class=mapbox ontoggle="if(importState)importState.mapOpen=this.open"><summary>核对字段匹配 · 已匹配 '+mapped+' 列，带 * 为必填</summary><div class=mapgrid>'+controls+'</div></details>'
+ '<details '+(error||s.mapOpen?'open':'')+' class=mapbox data-ui-toggle="if(importState)importState.mapOpen=this.open"><summary>核对字段匹配 · 已匹配 '+mapped+' 列，带 * 为必填</summary><div class=mapgrid>'+controls+'</div></details>'
  if(error)return lead+'<p class=danger>'+esc(error)+'</p>'
  const list=s.onlyIssues?info.problems:info.entries
  const current=Math.min(s.previewPage||0,Math.max(0,Math.ceil(list.length/25)-1))
@@ -1189,11 +1197,11 @@ function monthlyView(){
  const x=currentReport,saved=reports.find(r=>r.month===reportMonth),stored=saved?.auto?null:saved
  const cards=[['已完成工作',x.completed.length,'新增 '+x.added.length+' 项'],['按时完成率',x.ratio,x.timely.length+' / '+x.withDue.length+' 项有截止日期'],['期末逾期',x.overdue.length,'未完成 '+x.open.length+' 项'],['已导入凭证',x.voucherCount+' 张',x.vouchers.length+' 行分录 · '+x.balances.length+' 行余额']]
  return '<div class="row periodbar">'+button('上月','setMonth(prevMonth(reportMonth))')+
- '<input aria-label="月报月份" id=reportMonthInput type=month min="2000-01" max="'+day().slice(0,7)+'" value="'+reportMonth+'" onchange="setMonth(this.value)">'+
+ '<input aria-label="月报月份" id=reportMonthInput type=month min="2000-01" max="'+day().slice(0,7)+'" value="'+reportMonth+'" data-ui-change="setMonth(this.value)">'+
  (reportMonth<day().slice(0,7)?button('下月','setMonth(prevMonth(reportMonth,1))')+button('本月','setMonth(day().slice(0,7))','quick'):'')+
  '<small class=push>统计截至 '+x.cut+'</small></div><div class="metrics14">'+cards.map(([title,value,explain])=>'<div><small>'+title+'</small><b>'+value+'</b><small>'+explain+'</small></div>').join('')+'</div>'+
  '<div class="report-layout"><div class="panel report-paper"><div class=row><h3>工作月报</h3><small id=reportSaved>'+(stored?'已保存修改 · '+esc(stored.time):saved?.auto?'已自动生成 · 按最新数据展示':'已根据当前记录生成')+'</small>'+button('重新生成','regenerateReport()','flat push')+'</div>'+
- '<textarea aria-label="月报正文" spellcheck=false id=reportText oninput="storeReport()">'+esc(stored?stored.text:x.text)+'</textarea>'+
+ '<textarea aria-label="月报正文" spellcheck=false id=reportText data-ui-input="storeReport()">'+esc(stored?stored.text:x.text)+'</textarea>'+
  '<div class="row flow14">'+button('复制全文','copyReport()','primary')+button('下载文本','textReport()')+button('导出 Excel','xlsxReport()')+'</div>'+
  '<small>正文可直接编辑。修改后保留该月草稿，新增数据后可点“重新生成”。导出的明细始终取当前记录。</small></div>'+
  '<div class="panel report-side"><h3>完成工作分布</h3>'+
@@ -1202,9 +1210,10 @@ function monthlyView(){
  '<hr><h3>统计口径</h3><p>按完成日期统计，截止日当天完成算按时。新建与完成分别计算。会议、笔记、纪要和进展记录不计任务量。</p><p>期末状态按当前记录的创建和完成日期回推。财务资料按会计期间归属，凭证按主体、期间、字号去重。不同币种分开计算。</p></div></div>'
 }
 function storeReport(){
+ const original=reports
  const entry={month:reportMonth,text:$('reportText').value,time:now()}
  reports=[entry,...reports.filter(r=>r.month!==reportMonth)]
- $('reportSaved').textContent=save()?(demo?'本次预览已修改':'已保存修改 · '+entry.time):'保存失败'
+ $('reportSaved').textContent=save(undefined,()=>{reports=original})?(demo?'本次预览已修改':'已保存修改 · '+entry.time):'保存失败'
 }
 function regenerateReport(){
  if(reports.some(r=>r.month===reportMonth&&!r.auto)&&!confirm('按最新工作记录重新生成本月月报？这会覆盖本月手动修改的正文。'))return
@@ -1280,13 +1289,13 @@ function checkView(){
  const next=checkMonth<day().slice(0,7)?'（按当前状态）':''
  const nums=[['应完成',x.due.length,7,'本月截止的已建事项'],['已完成',x.done.length,5,'按截止月份归属'],['未完成',x.pending.length,1,'其中逾期 '+x.overdue.length+' 项'],['以前未完成',x.carry.length,2,'不计入本月应完成']]
  return '<div class="row wrap15">'+button('上月','changeCheck(prevMonth(checkMonth))')+
- '<input type=month aria-label="检查月份" value="'+checkMonth+'" min="2000-01" max="2099-12" onchange="changeCheck(this.value)">'+button('下月','changeCheck(prevMonth(checkMonth,1))')+button('回到本月','monthJump()','flat')+
+ '<input type=month aria-label="检查月份" value="'+checkMonth+'" min="2000-01" max="2099-12" data-ui-change="changeCheck(this.value)">'+button('下月','changeCheck(prevMonth(checkMonth,1))')+button('回到本月','monthJump()','flat')+
  '<small class=push>'+(r.enabled?'每月 '+r.date+' 日 '+r.time+' 提醒':'已关闭自动提醒')+'</small>'+button('提醒设置','configReminder()','quick')+'</div>'+
- '<div class="row wrap15 deadlineStrip"><small>'+(demo?'示例模式仅供测试，不自动提醒。':r.timed===false?'单项到期提醒已关闭':'单项到期提醒已开启 · 按每条事项的截止日期和时刻提醒')+'</small><button id=deadlineTrial class="push quick" onclick="startTrial()" '+(deadlineTrial?'disabled':'')+'>'+(deadlineTrial?'等待测试弹窗…':'10 秒测试提醒')+'</button></div>'+
+ '<div class="row wrap15 deadlineStrip"><small>'+(demo?'示例模式仅供测试，不自动提醒。':r.timed===false?'单项到期提醒已关闭':'单项到期提醒已开启 · 按每条事项的截止日期和时刻提醒')+'</small><button id=deadlineTrial class="push quick" data-ui-click="startTrial()" '+(deadlineTrial?'disabled':'')+'>'+(deadlineTrial?'等待测试弹窗…':'10 秒测试提醒')+'</button></div>'+
  '<div class="metrics14 checknums">'+nums.map(([label,n,i,note])=>'<div><small>'+label+'</small>'+button('<b>'+n+'</b>','changeCheck(checkMonth,'+i+')','flat')+'<small>'+note+'</small></div>').join('')+'</div>'+
  '<div class="panel checklist15"><div class="row wrap15"><h3>'+checkMonth+' 工作清单'+next+'</h3>'+button('导出当前清单','exportChecklist()','push')+'</div>'+
  '<nav class=strip>'+checklistItems(x).map((arr,i)=>button(checklistTabs[i]+' '+arr.length,'changeCheck(checkMonth,'+i+')',i===checkTab?'on':'')).join('')+'</nav>'+
- '<div class="row wrap15"><select aria-label="负责人" onchange="checkPerson=this.value;pageSlice=0;render()">'+options(persons,checkPerson,'全部负责人')+'</select><select aria-label="模块" onchange="checkModule=this.value;pageSlice=0;render()">'+options(mods,checkModule,'全部模块')+'</select><small>筛选后 '+rows.length+' 项</small></div>'+
+ '<div class="row wrap15"><select aria-label="负责人" data-ui-change="checkPerson=this.value;pageSlice=0;render()">'+options(persons,checkPerson,'全部负责人')+'</select><select aria-label="模块" data-ui-change="checkModule=this.value;pageSlice=0;render()">'+options(mods,checkModule,'全部模块')+'</select><small>筛选后 '+rows.length+' 项</small></div>'+
  '<p class=muted>'+['待处理包含所选月和此前到期、至今未完成的工作。无截止日和待生成计划单列。','仅列出截止日在所选月份、尚未完成的事项。','截止日在所选月之前且至今未完成。','截至现在已经逾期的待处理事项，含以前月份。','未设置截止日期的未完成工作，不限月份。点击标题可补日期。','截止日在所选月且已完成，完成日可在事项详情中查看。','按启用的周期规则预测，生成后才计入应完成数。','已建立且截止日在所选月份的所有工作。'][checkTab]+' 项目进展、会议、笔记和纪要不计入工作量。</p>'+
  (rows.length?slice14(rows).map(t=>checkTab===6?'<div class="row plan15"><b>'+esc(t.title)+'</b><small>'+esc(t.owner)+' · '+esc(t.module)+'</small><span class=push>'+esc(t.due)+'</span>'+button('查看规则','go(6)')+'</div>':taskLine(t)).join('')+pages14(rows):blank('这个范围内没有事项'))+'</div>'
 }
@@ -1464,7 +1473,7 @@ function vaultView(){
  const groups=[...new Set([...docGroups,...docs.map(d=>d.category)])]
  const stars=docs.filter(d=>d.star).length,total=docs.reduce((sum,d)=>sum+d.size,0)
  return '<div class="panel vault15"><div class="row wrap15">'+
- '<input id=vaultInput type=search aria-label="搜索资料" placeholder="搜索名称、标签、文件名或正文" value="'+esc(vaultSearch)+'" oninput="findDoc(this.value)">'+
+ '<input id=vaultInput type=search aria-label="搜索资料" placeholder="搜索名称、标签、文件名或正文" value="'+esc(vaultSearch)+'" data-ui-input="findDoc(this.value)">'+
  button('全部资料 '+docs.length,'docFilter()' ,!vaultStar&&!vaultType?'on':'')+button('★ 我的收藏 '+stars,'docFilter(\'\',true)',vaultStar?'on':'')+
  '<small class=push>文件占用 '+readableSize(total)+' / 50 MB</small></div>'+
  '<nav class=strip>'+groups.map((g,i)=>button(esc(g)+' '+docs.filter(d=>d.category===g).length,'groupDoc('+i+')',vaultType===g?'on':'')).join('')+'</nav>'+
@@ -1490,10 +1499,16 @@ function viewDoc(i){
  if(!p.open)p.showModal()
 }
 function openDoc(i){try{desk('openDocument',key(),docs[i].id)}catch(e){alert(e.message)}}
-function saveDocCopy(i){
+async function background(op,k,v){
+ if(typeof deskAsync!=='function')return desk(op,k,v)
+ const status=$('stamp')
+ if(status)status.textContent='正在处理，请稍候…'
+ try{return await deskAsync(op,k,v)}finally{if(status&&status.textContent==='正在处理，请稍候…')refresh()}
+}
+async function saveDocCopy(i){
  const d=docs[i]
  try{
-  const bytes=d.payload?Uint8Array.from(atob(d.payload),ch=>ch.charCodeAt(0)):desk('fileBytes',key(),d.id)
+  const bytes=d.payload?Uint8Array.from(atob(d.payload),ch=>ch.charCodeAt(0)):await background('fileBytes',key(),d.id)
   saveFile14(d.filename,bytes,'application/octet-stream')
  }catch(e){alert('无法读取文件。'+e.message)}
 }
@@ -1579,8 +1594,8 @@ function storagePanel(){
   }
  }catch(e){p.textContent='空间检查异常，未清理。'+e.message}
 }
-function health16(){
- try{alert('数据库、归档文件及完整备份校验通过，已验证 '+desk('health16')+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
+async function health16(){
+ try{alert('数据库、归档文件及完整备份校验通过，已验证 '+(await background('health16'))+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
 }
 function pin16(name,lock){
  try{desk('pin16',name,lock);refresh();storagePanel()}catch(e){alert(e.message)}
@@ -1596,9 +1611,9 @@ function refresh(){
  if(page===5&&$('copies'))items.forEach((r,i)=>$('restore'+i).onclick=()=>recover('restore',r.name))
  }catch(e){$('stamp').textContent='无法读取备份：'+e.message}
 }
-function recover(op,value,file){
+async function recover(op,value,file){
  let plan
- try{plan=desk('preview',value,op)}catch(e){alert('恢复预检未通过：'+e.message);return}
+ try{plan=await background('preview',value,op);if(demo||page!==5)return}catch(e){alert('恢复预检未通过：'+e.message);return}
  const modal=document.createElement('dialog')
  modal.style.cssText='max-width:620px;padding:24px;border:0;border-radius:16px'
  modal.innerHTML='<h2>恢复前复核</h2><p>来源：'+esc(file||value)+'</p><p>当前：'+esc(plan.before)+'</p><p>恢复后：'+esc(plan.after)+'</p><p>将先创建备份，再替换个人库全部业务数据，保留本机历史。'+(op==='restore'?'本机快照不回滚操作日志。':plan.logs?'来源日志 '+plan.logs+' 条，将去重并标注迁入。':'旧文件不含历史日志。')+'</p><form><input required maxlength="300" placeholder="必填：恢复原因" style="width:100%"><p><button type="button">取消</button> <button class="primary" type="submit">确认恢复</button></p></form>'
@@ -1609,7 +1624,7 @@ function recover(op,value,file){
   e.preventDefault()
   const reason=modal.querySelector('input').value.trim()
   if(!reason)return alert('请填写恢复原因')
-  try{desk(op,value,{file,reason,hash:plan.hash});modal.close();load();generateCycles(true);render();refresh();alert('恢复成功，共 '+data.length+' 条事项')}catch(e){alert('恢复失败：'+e.message)}
+  try{desk(op,value,{file,reason,hash:plan.hash,currentHash:plan.currentHash});modal.close();load();generateCycles(true);render();refresh();alert('恢复成功，共 '+data.length+' 条事项')}catch(e){if(e.message.includes('预检')||e.message.includes('已变化'))modal.close();alert('恢复失败：'+e.message)}
  }
  modal.showModal()
 }
@@ -1617,9 +1632,9 @@ function backup(){
  $('app').innerHTML+='<br><div class=panel><h3>个人数据库 · SQLite</h3><p>事项、人员、项目、草稿、周期规则、导入数据、月报、工程台账、提醒设置和固定资料均保存在本机。完整 JSON 包含个人库历史日志及本版起删除或改写的导入批次明细，请在授权范围内妥善保管。归档文件包含在快照及 JSON 备份中，网址仅保存链接。运行期间自动创建小时、每日、每周和每月恢复点。关机后下次启动补做当前快照。手动及恢复前备份不会自动清理。</p>'+(demo?'<p>请返回个人模式管理备份。</p>':'<nav><button class=primary id=manual>立即备份</button><button id=folder>打开备份目录</button><button id=exportJson>导出 JSON</button><button id=importJson>导入 JSON</button><input hidden id=file type=file accept=".json"></nav><p>请定期把 JSON 另存到安全的其他磁盘。导入会替换个人数据。</p><table><thead><tr><th>备份类型</th><th>备份时间</th><th>操作</th></tr></thead><tbody id=copies></tbody></table>')+'</div>'
  if(demo)return
  $('app').innerHTML+='<div id=storage16 class="panel section14"></div>';storagePanel()
- $('manual').onclick=()=>{try{desk('manual');refresh();storagePanel()}catch(e){alert('备份失败：'+e.message)}}
+ $('manual').onclick=async()=>{try{await background('manual');refresh();storagePanel()}catch(e){alert('备份失败：'+e.message)}}
  $('folder').onclick=()=>desk('folder')
- $('exportJson').onclick=()=>{try{if(desk('exportLocal'))alert('个人库 JSON 已写入并校验');refresh()}catch(e){alert('导出失败。'+e.message)}}
+ $('exportJson').onclick=async()=>{try{if(await background('exportLocal'))alert('个人库 JSON 已写入并校验');refresh()}catch(e){alert('导出失败。'+e.message)}}
  $('importJson').onclick=()=>$('file').click()
  $('file').onchange=async e=>{
  try{
