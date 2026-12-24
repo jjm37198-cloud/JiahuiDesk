@@ -1934,6 +1934,20 @@ function openEntityForm(entKey,id,afterSave,extraDefaults){
     };
   }
 }
+function archiveButton(k,r){
+ if(!['projects','suppliers','contracts'].includes(k))return ''
+ return '<button onclick="toggleArchive('+esc(JSON.stringify(k))+','+esc(JSON.stringify(r.id))+')">'+(r.archivedAt?'已归档 · 恢复':'归档')+'</button>'
+}
+function toggleArchive(k,id){
+ if(!['projects','suppliers','contracts'].includes(k))return
+ const r=DB[k].find(x=>x.id===id)
+ if(!r||!confirmBox(r.archivedAt?'恢复此主记录？':'标记为已归档？原记录和关联账目保留，仍参与历史统计。'))return
+ const prior=r.archivedAt
+ if(prior)delete r.archivedAt
+ else r.archivedAt=new Date().toISOString()
+ try{saveState()}catch(e){if(prior)r.archivedAt=prior;else delete r.archivedAt;throw e}
+ refreshAll()
+}
 function deleteEntity(entKey,id){
   const hits=Finance.references(DB,entKey,id)
   if(hits.length)return toast('不能删除，关联'+hits.join('、'),'err')
@@ -1990,7 +2004,7 @@ function entityTable(entKey,rows,opts){
       h+='<td'+(f.num?' class="num"':'')+'>'+cell+'</td>';
     });
     h+='<td class="actions"><button onclick="openEntityForm(\''+entKey+'\',\''+r.id+'\')">编辑</button>'+
-      '<button class="del" onclick="deleteEntity(\''+entKey+'\',\''+r.id+'\')">删除</button></td></tr>';
+      archiveButton(entKey,r)+'<button class="del" onclick="deleteEntity(\''+entKey+'\',\''+r.id+'\')">删除</button></td></tr>';
   });
   h+='</tbody></table></div>';
   return h;
@@ -2201,7 +2215,7 @@ function treeHTML(list){
         (p.type!=='日常项目'?'<button onclick="addChild(\''+p.id+'\')">＋子项目</button>':'')+
         '<button onclick="manageProjectSuppliers(\''+p.id+'\')">供应商</button>'+
         '<button onclick="openEntityForm(\'projects\',\''+p.id+'\')">编辑</button>'+
-        '<button class="del" onclick="deleteProject(\''+p.id+'\')">删除</button></span></div>'+
+        archiveButton('projects',p)+'<button class="del" onclick="deleteProject(\''+p.id+'\')">删除</button></span></div>'+
       (children.length&&open?'<ul>'+treeHTML(children)+'</ul>':'')+'</li>';
   }).join('');
 }
@@ -2209,8 +2223,6 @@ function toggleNode(id){EXPANDED.has(id)?EXPANDED.delete(id):EXPANDED.add(id);re
 function toggleAllProjects(){if(EXPANDED.size){EXPANDED.clear()}else{DB.projects.forEach(p=>EXPANDED.add(p.id))}renderView()}
 function addChild(pid){openEntityForm('projects',null,rec=>{rec.parentId=pid;rec.type='零星工程';saveState();refreshAll()})}
 function deleteProject(id){
-  const children=DB.projects.filter(p=>p.parentId===id);
-  if(children.length){toast('请先删除其下属的 '+children.length+' 个子项目','err');return}
   deleteEntity('projects',id);
 }
 

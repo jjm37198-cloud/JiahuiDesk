@@ -169,10 +169,17 @@ if(!demo){
  FILTER.status='';FILTER.month='2026-01'
  DB.progress=[{month:'2026-01'},{month:'2026-02'}]
  assert.equal(currentRows('progress').length,1);assert.equal(currentRows('progress')[0].month,'2026-01')
- assert(!paidRecord({status:'已付清',payDate:'2199-12-31'}))
+ assert(paidRecord({amount:100,status:'已付清',payDate:today()}));assert(!paidRecord({amount:100,status:'已付清',payDate:'2199-12-31'}))
  DB.payables=[bill];bill.contractId='A';bill.currency='USD';DB.allocations=[]
  for(const [k,id] of [['projects','p'],['suppliers','s'],['contracts','A']]){
-  const count=DB[k].length;deleteEntity(k,id);assert.equal(DB[k].length,count)
+  const count=DB[k].length;k==='projects'?deleteProject(id):deleteEntity(k,id);assert.equal(DB[k].length,count)
+  const row=DB[k].find(r=>r.id===id)
+  const save=saveState,refresh=refreshAll
+  try{
+   refreshAll=()=>{};saveState=()=>{throw Error('disk')}
+   assert.throws(()=>toggleArchive(k,id),/disk/);assert(!row.archivedAt)
+   saveState=()=>{};toggleArchive(k,id);assert(row.archivedAt);toggleArchive(k,id);assert(!row.archivedAt)
+  }finally{saveState=save;refreshAll=refresh}
  }
  console.log('PASS asset status and depreciation, immutability, deletion, cutoff and CSV scope')
  `)
