@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite')
 const {Snapshots}=require('./snapshots.cjs')
 const Store=require('./store.cjs')
 const Safety=require('./safety.cjs')
-const allowed=new Set(['preview','health16','manual','exportLocal','fileBytes'])
+const allowed=new Set(['preview','health16','manual','exportLocal','fileBytes','reconcile'])
 function run({op,dbPath,dir,k,v}){
  const db=new DatabaseSync(dbPath,{readOnly:true})
  try{
@@ -13,6 +13,7 @@ function run({op,dbPath,dir,k,v}){
   if(op==='manual'){s.copy('manual');return true}
   db.exec('BEGIN')
   if(op==='health16')return s.health()
+  if(op==='reconcile')return s.reconcile()
   if(op==='preview')return s.preview(v==='restore'?s.backupData(k):k)
   if(op==='fileBytes')return s.file(k,v).bytes
   if(op==='exportLocal'){

@@ -4,7 +4,7 @@ const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人�
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).filter(k=>!['ao','7','data'].includes(k)).map(k=>'<button id="n'+k+'" data-ui-click="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β6</small>'
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).filter(k=>!['ao','7','data'].includes(k)).map(k=>'<button id="n'+k+'" data-ui-click="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β9</small>'
 function mark(k){
  active=String(k)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+(['ao','7','data'].includes(active)?'center':active)))
@@ -63,6 +63,19 @@ window.fusionLoad=()=>{
  const current=frame
  setTimeout(()=>{if(frame===current&&!info)home.textContent='工程页加载失败，请重启试用版。'},18000)
 }
+function evidenceDialog(items,source,onOk,onCancel){
+ const modal=document.createElement('dialog');modal.style.cssText='max-width:620px;padding:24px;border:0;border-radius:16px'
+ const warn=(items||[]).filter(x=>String(x).startsWith('复核预警'))
+ modal.innerHTML='<h2>累计异常复核</h2><p>来源：'+esc(source||'工程保存')+'。以下预警必须填写复核原因后才能保存：</p><ul style="max-height:180px;overflow:auto">'+warn.slice(0,20).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><form><label>复核原因（必填）<input type="text" required maxlength="240" style="width:100%" placeholder="例如：核对合同补充协议、发票原件后确认"></label><label>凭证/依据编号（选填）<input type="text" maxlength="120" style="width:100%"></label><p><button type="button">取消</button> <button class="primary" type="submit">确认并保存</button></p></form>'
+ let done=false
+ document.body.appendChild(modal);modal.onclose=()=>{modal.remove();if(!done&&onCancel)onCancel()}
+ modal.querySelector('form').onsubmit=e=>{
+  e.preventDefault();const inputs=modal.querySelectorAll('input');const reason=inputs[0].value.trim();if(!reason)return
+  done=true;modal.close();onOk({reason,voucherRef:inputs[1].value.trim()})
+ }
+ modal.querySelector('button').onclick=()=>modal.close()
+ modal.showModal()
+}
 addEventListener('message',event=>{
  if(event.source!==frame.contentWindow||!event.data)return
  const m=event.data
@@ -75,11 +88,36 @@ addEventListener('message',event=>{
   }
   const previous=engineering
   engineering=m.db
-  if(!save(m.source,m.receipt?()=>{engineering=previous}:undefined)){
-   if(m.receipt)return reply(false)
-   jump('home');return
+  const finish=evidence=>{
+   if(!save(m.source,m.receipt?()=>{engineering=previous}:undefined,evidence)){
+    if(m.receipt)return reply(false)
+    jump('home');return
+   }
+   reply(true)
   }
-  reply(true)
+  if(!demo){
+   let check=null
+   try{check=desk('checkReview',key(),stateJSON(),m.source)}catch{}
+   if(check&&check.evidenceRequired)return evidenceDialog(check.items,m.source,finish,()=>{engineering=previous;reply(false)})
+  }
+  finish()
+ }else if(m.action==='recordHistory'){
+  try{event.source.postMessage({action:'recordHistoryResult',requestId:m.requestId,entity:m.entity,id:m.id,value:desk('recordHistory',m.entity,m.id)},'*')}
+  catch(err){event.source.postMessage({action:'recordHistoryError',requestId:m.requestId,error:err.message},'*')}
+  return
+ }else if(m.action==='reconcile'){
+  try{event.source.postMessage({action:'reconcileResult',requestId:m.requestId,value:desk('reconcile')},'*')}
+  catch(err){event.source.postMessage({action:'reconcileError',requestId:m.requestId,error:err.message},'*')}
+  return
+ }else if(m.action==='restoreRecord'){
+  try{
+   desk('restoreRecord',m.entity,{id:m.id,seq:m.seq,which:m.which,reason:m.reason})
+   const fresh=JSON.parse(desk('read','deskV1')||'{}')
+   if(fresh.engineering)engineering=fresh.engineering
+   if(frame?.contentWindow)frame.contentWindow.postMessage({action:'reload',db:engineering},'*')
+   event.source.postMessage({action:'restoreRecordResult',requestId:m.requestId,ok:true},'*')
+  }catch(err){event.source.postMessage({action:'restoreRecordResult',requestId:m.requestId,ok:false,error:err.message},'*')}
+  return
  }else if(m.action!=='ready')return
  info=m.info
  if(!home.hidden&&!['audit','center'].includes(active))summary(active)

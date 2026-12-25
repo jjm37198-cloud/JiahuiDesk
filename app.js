@@ -132,8 +132,9 @@ function load(){
  rules=[{id:'demo-rule',title:'每月结账复核',owner:'我',module:mods[0],project:'月度结账',note:'',periodMode:'当月',freq:4,start:day(),end:'',lead:0,clock:'',priority:'高',enabled:true,scanned:day()}]
  }
  selectedProject='SAP项目';syncProject();showArchive=false;render()}
-function write(k,v,source){try{desk('write',k,v,source);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
-function save(source,onFailure){pruneDeadlineLog();if(write(key(),JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering}),source))return true;if(onFailure)onFailure();else load();return false}
+function write(k,v,source,evidence){try{desk('write',k,v,source,evidence);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
+function stateJSON(){return JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering})}
+function save(source,onFailure,evidence){pruneDeadlineLog();if(write(key(),stateJSON(),source,evidence))return true;if(onFailure)onFailure();else load();return false}
 
 
 function switchMode(){if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
@@ -1593,7 +1594,9 @@ function storagePanel(){
  try{
   const x=desk('stats')
   const warning=x.over?'受保护的恢复点超过自动配额，需调整配额。':x.free<5368709120?'剩余空间不足 5 GB，建议尽快腾出空间。':x.free<10737418240?'剩余空间不足 10 GB，请关注容量。':''
-  p.innerHTML='<div class="row wrap15"><h3>存储空间 · 试用库</h3>'+button('完整性检查','health16()','push quick')+'</div><div class=metrics14>'+
+  let upgradeNote=''
+  try{const u=desk('upgradeDiff');if(u&&u.diff)upgradeNote='<p class="muted">版本升级基线对比（'+esc(u.from||'legacy')+' → '+esc(u.to)+'）：'+(u.diff.hasChanges?'数量变化 '+u.diff.countChanges+' 项，金额变化 '+u.diff.amountChanges+' 项。':'数量与金额未发现变化。')+'</p>'}catch{}
+  p.innerHTML='<div class="row wrap15"><h3>存储空间 · 试用库</h3>'+button('完整性检查','health16()','push quick')+button('财务对账','reconcile16()','push quick')+'</div>'+upgradeNote+'<div class=metrics14>'+
   [['业务库（含资料）',x.db],['自动快照（去重后）',x.auto],['完整备份',x.full],['磁盘剩余',x.free]].map(([t,n])=>'<div><small>'+t+'</small><b style="font-size:20px">'+prettyBytes(n)+'</b></div>').join('')+'</div>'+
   (warning?'<p class=danger>'+warning+'</p>':'')+
   '<p>自动快照按块压缩，未变化的内容只保留一份。达到配额后优先清理较早的未锁定快照。最新一份、锁定项和完整备份受保护，实际占用可能超过配额。</p>'+
@@ -1611,12 +1614,41 @@ function storagePanel(){
  }catch(e){p.textContent='空间检查异常，未清理。'+e.message}
 }
 async function health16(){
- try{alert('个人库账务、工程关联、数据库、归档文件及完整备份校验通过，已验证 '+(await background('health16'))+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
+ try{const rec=await background('reconcile'),n=await background('health16');alert('个人库账务、工程关联、财务对账、数据库、归档文件及完整备份校验通过（七项勾稽 '+rec.summary.passedRules+' / '+rec.summary.totalRules+'），已验证 '+n+' 个自动恢复点。')}catch(e){alert('检查失败。'+e.message)}
 }
 function pin16(name,lock){
  try{desk('pin16',name,lock);refresh();storagePanel()}catch(e){alert(e.message)}
 }
 
+function askText(title,label,onOk){
+ const modal=document.createElement('dialog');modal.style.cssText='max-width:520px;padding:24px;border:0;border-radius:16px'
+ modal.innerHTML='<h2>'+esc(title)+'</h2><form><label>'+esc(label)+'<input type="text" required maxlength="300" style="width:100%"></label><p><button type="button">取消</button> <button class="primary" type="submit">确定</button></p></form>'
+ document.body.appendChild(modal);modal.onclose=()=>modal.remove()
+ modal.querySelector('button').onclick=()=>modal.close()
+ modal.querySelector('form').onsubmit=e=>{e.preventDefault();const val=modal.querySelector('input').value.trim();if(!val)return;try{onOk(val);modal.close()}catch(err){alert(err.message)}}
+ modal.showModal()
+}
+function periodPanel(){
+ const p=$('periods16');if(!p)return
+ try{
+  const list=desk('periods')||[]
+  p.innerHTML='<h3>会计期间锁定</h3><p class=muted>锁定期间需先通过财务对账。锁定后，该期间内付款、应付、核销、进度、在建工程、转固、资产及资产变更、手工台账和导入批次的新增、修改、删除都会被阻止。解锁必须填写原因并自动创建备份。</p><form id=lockPeriodForm style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label>会计期间<input id=lockPeriodInput type=month required></label><label style="flex:1">锁定原因<input id=lockReasonInput type=text required maxlength=200 placeholder="例如：2026-11 结账完成"></label><button class=primary type=submit>锁定期间</button></form><table><thead><tr><th>期间</th><th>锁定原因</th><th>锁定时间</th><th>操作</th></tr></thead><tbody>'+list.map((r,i)=>'<tr><td>'+esc(r.period)+'</td><td>'+esc(r.reason)+'</td><td>'+esc(new Date(r.stamp).toLocaleString('zh-CN'))+'</td><td><button data-unlock="'+i+'">解锁</button></td></tr>').join('')+'</tbody></table>'
+  $('lockPeriodForm').onsubmit=e=>{e.preventDefault();const period=$('lockPeriodInput').value,reason=$('lockReasonInput').value.trim();if(!/^\d{4}-\d{2}$/.test(period)||!reason)return alert('请填写期间和锁定原因');if(!confirm('锁定会计期间 '+period+'？锁定后该期间业务数据不可修改。'))return;try{desk('lockPeriod',period,reason);periodPanel();alert('会计期间 '+period+' 已锁定')}catch(err){alert('锁定失败：'+err.message)}}
+  p.querySelectorAll('[data-unlock]').forEach(b=>b.onclick=()=>{const r=list[Number(b.dataset.unlock)];askText('解锁会计期间 '+r.period,'必填：解锁原因',reason=>{desk('unlockPeriod',r.period,reason);periodPanel();alert('已解锁 '+r.period+'，并已创建恢复前备份')})})
+ }catch(e){p.textContent='会计期间锁定读取失败：'+e.message}
+}
+async function reconcile16(){
+ try{
+  const rec=await background('reconcile')
+  const d=rec.discrepancies||[]
+  const modal=document.createElement('dialog');modal.style.cssText='max-width:720px;padding:24px;border:0;border-radius:16px'
+  modal.innerHTML='<h2>财务对账结果</h2><p>规则通过 '+rec.summary.passedRules+' / '+rec.summary.totalRules+'，错误 '+rec.summary.failedCount+' 项，提示 '+rec.summary.warningCount+' 项。检查时间 '+esc(new Date(rec.checkedAt).toLocaleString('zh-CN'))+'</p><table style="width:100%;table-layout:fixed;overflow-wrap:anywhere;white-space:normal"><thead><tr><th>级别</th><th>规则</th><th>记录</th><th>说明</th></tr></thead><tbody>'+(d.slice(0,40).map(x=>'<tr><td>'+esc(x.severity==='error'?'错误':'提示')+'</td><td>'+esc(x.rule)+'</td><td>'+esc(x.entity+' '+x.recordId)+'</td><td>'+esc(x.message||'')+'</td></tr>').join('')||'<tr><td colspan=4>七项勾稽关系全部通过。</td></tr>')+'</tbody></table><p><button type="button" id=reconcileExport>导出对账结果 JSON</button> <button type="button" class="primary" id=reconcileClose>关闭</button></p>'
+  document.body.appendChild(modal);modal.onclose=()=>modal.remove()
+  modal.querySelector('#reconcileClose').onclick=()=>modal.close()
+  modal.querySelector('#reconcileExport').onclick=()=>saveFile14('财务对账-'+day()+'.json',JSON.stringify(rec,null,2),'application/json')
+  modal.showModal()
+ }catch(e){alert('对账失败：'+e.message)}
+}
 const kinds={operation:'操作前',week:'每周',month:'每月',hour:'小时',day:'每日',before:'恢复前',manual:'手动',upgrade:'升级前'}
 function refresh(){
  try{
@@ -1633,7 +1665,8 @@ async function recover(op,value,file){
  const modal=document.createElement('dialog')
  modal.style.cssText='max-width:620px;padding:24px;border:0;border-radius:16px'
  const warning=plan.losses?.length?'<p style="color:#b42318"><strong>以下工程数据将全部清空：</strong>'+esc(plan.losses.join('、'))+'</p><label><input type="checkbox" required>我确认清空上述数据，仅保留备份中的内容</label>':''
- modal.innerHTML='<h2>恢复前复核</h2><p>来源：'+esc(file||value)+'</p><p>当前：'+esc(plan.before)+'</p><p>恢复后：'+esc(plan.after)+'</p><p>将先创建备份，再替换个人库全部业务数据，保留本机历史。'+(op==='restore'?'本机快照不回滚操作日志。':plan.logs?'来源日志 '+plan.logs+' 条，将去重并标注迁入。':'旧文件不含历史日志。')+'</p><form>'+warning+'<input type="text" required maxlength="300" placeholder="必填：恢复原因" style="width:100%"><p><button type="button">取消</button> <button class="primary" type="submit">确认恢复</button></p></form>'
+ const bd=plan.baselineDiff,base=bd?.hasChanges?'<p><strong>基线对比</strong></p><p class=muted>记录数变化 '+bd.countChanges.length+' 项，金额变化 '+bd.amountChanges.length+' 项。</p><table style="table-layout:fixed;width:100%;overflow-wrap:anywhere;white-space:normal"><thead><tr><th>指标</th><th>当前</th><th>恢复后</th><th>变化</th></tr></thead><tbody>'+bd.changes.slice(0,24).map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+esc(String(x.before))+'</td><td>'+esc(String(x.after))+'</td><td>'+esc(String(x.delta))+'</td></tr>').join('')+'</tbody></table>'+(bd.changes.length>24?'<p class=muted>其余 '+(bd.changes.length-24)+' 项变化已省略。</p>':''):'<p class=muted>基线对比：数量、金额与余额未发现变化。</p>'
+ modal.innerHTML='<h2>恢复前复核</h2><p>来源：'+esc(file||value)+'</p><p>当前：'+esc(plan.before)+'</p><p>恢复后：'+esc(plan.after)+'</p>'+base+'<p>将先创建备份，再替换个人库全部业务数据，保留本机历史。'+(op==='restore'?'本机快照不回滚操作日志。':plan.logs?'来源日志 '+plan.logs+' 条，将去重并标注迁入。':'旧文件不含历史日志。')+'</p><form>'+warning+'<input type="text" required maxlength="300" placeholder="必填：恢复原因" style="width:100%"><p><button type="button">取消</button> <button class="primary" type="submit">确认恢复</button></p></form>'
  document.body.appendChild(modal)
  modal.onclose=()=>modal.remove()
  modal.querySelector('button').onclick=()=>modal.close()
@@ -1648,7 +1681,7 @@ async function recover(op,value,file){
 function backup(){
  $('app').innerHTML+='<br><div class=panel><h3>个人数据库 · SQLite</h3><p>事项、人员、项目、草稿、周期规则、导入数据、月报、工程台账、提醒设置和固定资料均保存在本机。完整 JSON 包含个人库历史日志及本版起删除或改写的导入批次明细，请在授权范围内妥善保管。归档文件包含在快照及 JSON 备份中，网址仅保存链接。运行期间自动创建小时、每日、每周和每月恢复点。关机后下次启动补做当前快照。手动及恢复前备份不会自动清理。</p>'+(demo?'<p>请返回个人模式管理备份。</p>':'<nav><button class=primary id=manual>立即备份</button><button id=folder>打开备份目录</button><button id=exportJson>导出 JSON</button><button id=importJson>导入 JSON</button><input hidden id=file type=file accept=".json"></nav><p>请定期把 JSON 另存到安全的其他磁盘。导入会替换个人数据。</p><table><thead><tr><th>备份类型</th><th>备份时间</th><th>操作</th></tr></thead><tbody id=copies></tbody></table>')+'</div>'
  if(demo)return
- $('app').innerHTML+='<div id=storage16 class="panel section14"></div>';storagePanel()
+ $('app').innerHTML+='<div id=periods16 class="panel section14"></div><div id=storage16 class="panel section14"></div>';storagePanel();periodPanel()
  $('manual').onclick=async()=>{try{await background('manual');refresh();storagePanel()}catch(e){alert('备份失败：'+e.message)}}
  $('folder').onclick=()=>desk('folder')
  $('exportJson').onclick=async()=>{try{if(await background('exportLocal'))alert('个人库 JSON 已写入并校验');refresh()}catch(e){alert('导出失败。'+e.message)}}

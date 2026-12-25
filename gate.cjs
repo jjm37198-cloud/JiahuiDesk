@@ -1,5 +1,6 @@
 'use strict'
 const Input=require('./input.js')
+const Rules=require('./rules.cjs')
 const Finance=require('./finance.js'), Angola=require('./aoa.js')
 const norm=v=>String(v??'').normalize('NFKC').trim().toLowerCase()
 const key=(...v)=>JSON.stringify(v.map(norm))
@@ -60,8 +61,51 @@ function ledgers(batches=[]){
   if(Angola.reconcile(b.records,l.records,issues).some(r=>r[4]!=='一致')||issues.length)throw Error(b.end+' 双表存在未结差异，请人工复核')
  }
 }
-function validate(next,previous={}){
+function periodOf(k,r,ctx={}){
+ const d=v=>typeof v==='string'&&/^\d{4}-\d{2}/.test(v)?v.slice(0,7):''
+ if(k==='payments')return d(r.payDate)
+ if(k==='payables')return d(r.dueDate)||d(r.confirmDate)
+ if(k==='allocations')return d(r.created)||(ctx.payments?.get(r.paymentId)?d(ctx.payments.get(r.paymentId).payDate):'')||(ctx.payables?.get(r.billId)?d(ctx.payables.get(r.billId).confirmDate):'')||(ctx.payments?.get(r.paymentId)?d(ctx.payments.get(r.paymentId).payDate):'')
+ if(k==='progress')return d(r.month)
+ if(k==='cip')return d(r.occDate)
+ if(k==='transfers')return d(r.transferDate)
+ if(k==='assets')return d(r.transferDate)
+ if(k==='assetChanges')return d(r.changeDate)
+ if(k==='data')return period.test(r.period)&&(r.voucher||r.line||r.opening||r.closing||r.debit||r.credit)?r.period:''
+ return ''
+}
+function checkLocked(next,previous={},locked=[]){
+ if(!locked||!locked.length)return
+ const set=new Set(locked),ent=next.engineering||{},prev=previous.engineering||{}
+ const fail=(p,k,id)=>{throw Error('会计期间 '+p+' 已锁定，禁止新增、修改或删除该期间业务数据（'+(Input.labels[k]||k)+' '+(id||'')+'）')}
+ const cmp=(k,a,b,ctx)=>{
+  const old=new Map((a||[]).map(r=>[r.id,r])),seen=new Set()
+  for(const r of b||[]){
+   seen.add(r.id);const p=periodOf(k,r,ctx),prior=old.get(r.id),p0=prior?periodOf(k,prior,ctx):''
+   if(prior&&JSON.stringify(prior)===JSON.stringify(r))continue
+   if(p&&set.has(p))fail(p,k,r.id)
+   if(p0&&set.has(p0))fail(p0,k,r.id)
+  }
+  for(const r of a||[]){const p=periodOf(k,r,ctx);if(p&&set.has(p)&&!seen.has(r.id))fail(p,k,r.id)}
+ }
+ const ctx={payments:new Map((ent.payments||[]).map(r=>[r.id,r])),payables:new Map((ent.payables||[]).map(r=>[r.id,r]))}
+ for(const k of Object.keys(Input.labels))cmp(k,prev[k],ent[k],ctx)
+ cmp('data',previous.data,next.data)
+ // 批次一旦涉及锁定期间，新增、改动或删除该批次均需先解锁。
+ const oldB=new Map((previous.batches||[]).map(b=>[b.id,b])),seenB=new Set()
+ for(const b of next.batches||[]){
+  seenB.add(b.id);const rows=Array.isArray(b.records)?b.records:[]
+  const p=rows.map(r=>periodOf('data',r)).find(x=>x&&set.has(x))
+  if(!p)continue
+  const prior=oldB.get(b.id)
+  if(!prior||JSON.stringify(prior)!==JSON.stringify(b))fail(p,'batch',b.id)
+ }
+ for(const b of previous.batches||[]){const p=(b.records||[]).map(r=>periodOf('data',r)).find(x=>x&&set.has(x));if(p&&!seenB.has(b.id))fail(p,'batch',b.id)}
+}
+function validate(next,previous={},locked=[]){
+ if(locked?.length)checkLocked(next,previous,locked)
  Finance.check(next.engineering||{},previous.engineering||{})
+ require('./allocations.cjs').validateAllocations(next.engineering||{})
  for(const k of Object.keys(Input.labels))for(const r of next.engineering?.[k]||[]){
   const result=Input.inspect(Finance,k,r)
   if(result.level==='error')throw Error(result.message+' · '+r.id)
@@ -90,7 +134,7 @@ function validate(next,previous={}){
 }
 const financial=t=>t&&(t.book||t.opening||t.closing||t.debit||t.credit)
 function changes(next,prev,source){
- const lines=Input.duplicates(next.engineering||{},prev.engineering||{}).concat(Input.ledgerWarnings(next,prev))
+ const lines=Rules.warnings(next.engineering||{},prev.engineering||{}).concat(Input.duplicates(next.engineering||{},prev.engineering||{})).concat(Input.ledgerWarnings(next,prev))
  for(const k of ['batches','contracts','payments','payables','progress','allocations','cip','transfers','assets','assetChanges','data']){
   const list=v=>(['batches','data'].includes(k)?v[k]:v.engineering?.[k])||[]
   const a=list(prev),b=list(next)
@@ -119,4 +163,4 @@ function describe(k,x){
  const label={contracts:'合同',payments:'付款',payables:'应付',progress:'进度',allocations:'核销',cip:'在建工程',transfers:'转固',assets:'资产',assetChanges:'资产变更',data:'核对事项'}[k]
  return [label,x.name||x.title||x.contractNo||x.id,x.currency,x.amount??x.actual??x.actualAmount??x.originalValue??x.closing??x.debit??x.credit,x.fxRate?'汇率 '+x.fxRate:'',x.contractId||(['payments','payables'].includes(k)?'无合同，待匹配':'')].filter(v=>v!=null&&v!=='').join(' ')
 }
-module.exports={validate,changes,ledgers}
+module.exports={validate,changes,ledgers,periodOf,checkLocked}

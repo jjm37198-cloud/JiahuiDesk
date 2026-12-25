@@ -613,7 +613,11 @@ const Finance=(()=>{
     periods.add(key)
    }
    if(k==='assets'){
-    if(!r.cardNo||cards.has(r.cardNo)||fixed(r.originalValue)<fixed(r.accumulatedDepreciation??0))fail('资产卡号或金额异常')
+    if(!r.cardNo||cards.has(r.cardNo))fail('资产卡号无效或重复')
+    const ov=fixed(r.originalValue),dep=fixed(r.accumulatedDepreciation??0),imp=fixed(r.impairment??0),rr=fixed(r.residualRate??0,10)
+    if(rr>100n*unit)fail('资产残值率异常')
+    const residual=round(ov*rr,100n*unit)
+    if(ov<dep+imp||dep+imp>ov-residual)fail('累计折旧超过原值减残值')
     cards.add(r.cardNo)
    }
    if(k==='payments'&&!['未付款','已付清','部分付款'].includes(r.status))fail('付款状态不明')
@@ -628,9 +632,168 @@ const Finance=(()=>{
   for(const r of old.transfers||[])if(!indexes.transfers.has(r.id)&&cards.has(r.cardNo))fail('转固仍关联资产卡片')
   capacity(db)
  }
- return {signed,fixed,convertedCents,amounts,progressLine,progressFields,fromPercent,exchange,depreciation,splitAsset,checkMoney,references,capacity,check}
+ const dec=(n,digits=2)=>{
+  const neg=n<0n;if(neg)n=-n
+  const s=n.toString().padStart(digits+1,'0')
+  return (neg?'-':'')+s.slice(0,-digits)+'.'+s.slice(-digits)
+ }
+ const ledgerNorm=v=>String(v??'').normalize('NFKC').trim().toLowerCase()
+ // 独立财务对账：从原始业务明细重新计算，不依赖页面或缓存汇总。
+ function reconcile(db={},ledgers={}){
+  const list=x=>Array.isArray(x)?x:[]
+  const out=[],errors=()=>out.filter(x=>x.severity==='error').length
+  const add=(rule,severity,entity,recordId,field,expected,actual,diff,currency,message)=>out.push({rule,severity,entity,recordId:recordId==null?'':String(recordId),field:field||'',expected:expected==null?null:String(expected),actual:actual==null?null:String(actual),diff:diff==null?null:String(diff),currency:currency||'',message})
+  const pill=(v,d)=>{try{return fixed(v??0,d)}catch{return null}}
+  const allocCents=a=>Number.isSafeInteger(a?.cents)?BigInt(a.cents):/^\d+$/.test(String(a?.cents??''))?BigInt(a.cents):pill(a?.amount??0,2)
+  const payments=list(db.payments),payables=list(db.payables),contracts=list(db.contracts),allocs=list(db.allocations).filter(a=>a&&!a.voided)
+  const bills=new Map(payables.map(r=>[r.id,r])),pays=new Map(payments.map(r=>[r.id,r]))
+  const billUsed=new Map(),payUsed=new Map()
+  let total=0,passed=0
+  const rule=(name,fn)=>{
+   total++;const e0=errors()
+   try{fn()}catch(e){add(name,'error','system','', '',null,null,null,'',e.message)}
+   if(errors()===e0)passed++
+  }
+  for(const a of allocs){
+   const n=allocCents(a)
+   if(n==null||n<=0n){add('payable_allocation_balance','error','allocations',a.id,'cents',null,a.cents,null,a.currency||'', '核销金额无效');continue}
+   const b=bills.get(a.billId),p=pays.get(a.paymentId)
+   if(!b)add('payable_allocation_balance','error','allocations',a.id,'billId',null,a.billId,null,a.currency||'','核销引用的应付单不存在')
+   if(!p)add('payment_allocation_balance','error','allocations',a.id,'paymentId',null,a.paymentId,null,a.currency||'','核销引用的付款单不存在')
+   if(b&&a.currency&&b.currency&&a.currency!==b.currency)add('payable_allocation_balance','error','allocations',a.id,'currency',b.currency,a.currency,null,a.currency,'核销币种与应付单不一致')
+   if(p&&a.currency&&p.currency&&a.currency!==p.currency)add('payment_allocation_balance','error','allocations',a.id,'currency',p.currency,a.currency,null,a.currency,'核销币种与付款单不一致')
+   billUsed.set(a.billId,(billUsed.get(a.billId)||0n)+n)
+   payUsed.set(a.paymentId,(payUsed.get(a.paymentId)||0n)+n)
+  }
+  rule('payable_allocation_balance',()=>{
+   for(const b of payables){
+    const amt=pill(b.amount,2),used=billUsed.get(b.id)||0n
+    if(amt==null||amt<=0n){add('payable_allocation_balance','error','payables',b.id,'amount',null,b.amount,null,b.currency||'','应付金额无效');continue}
+    if(used>amt)add('payable_allocation_balance','error','payables',b.id,'allocatedAmount',dec(amt),dec(used),dec(amt-used),b.currency||'','应付核销金额超出应付总额')
+    else if(present(b.outstandingAmount)){const left=amt-used,got=pill(b.outstandingAmount,2);if(got==null||got!==left)add('payable_allocation_balance','error','payables',b.id,'outstandingAmount',dec(left),b.outstandingAmount,got==null?null:dec(left-got),b.currency||'','应付未核销余额不符')}
+   }
+  })
+  rule('payment_allocation_balance',()=>{
+   for(const p of payments){
+    const amt=pill(p.amount,2),used=payUsed.get(p.id)||0n
+    if(amt==null||amt<=0n){add('payment_allocation_balance','error','payments',p.id,'amount',null,p.amount,null,p.currency||'','付款金额无效');continue}
+    if(used>amt)add('payment_allocation_balance','error','payments',p.id,'allocatedAmount',dec(amt),dec(used),dec(amt-used),p.currency||'','付款分配金额超出付款总额')
+    else if(present(p.unallocatedAmount)){const left=amt-used,got=pill(p.unallocatedAmount,2);if(got==null||got!==left)add('payment_allocation_balance','error','payments',p.id,'unallocatedAmount',dec(left),p.unallocatedAmount,got==null?null:dec(left-got),p.currency||'','付款未分配余额不符')}
+   }
+  })
+  rule('contract_execution',()=>{
+   const byContract=new Map()
+   for(const p of payments){
+    if(!p.contractId||!['已付清','部分付款'].includes(p.status))continue
+    const c=contracts.find(x=>x.id===p.contractId);if(!c)continue
+    if(p.currency&&c.currency&&p.currency!==c.currency){add('contract_execution','error','payments',p.id,'currency',c.currency,p.currency,null,p.currency||'','合同付款币种与合同不一致');continue}
+    const amt=pill(p.amount,2);if(amt==null)continue
+    byContract.set(c.id,(byContract.get(c.id)||0n)+amt)
+   }
+   for(const c of contracts){
+    if(!present(c.amount))continue
+    const total=pill(c.amount,2);if(total==null){add('contract_execution','error','contracts',c.id,'amount',null,c.amount,null,c.currency||'','合同金额无效');continue}
+    const paid=byContract.get(c.id)||0n,left=total-paid
+    if(left<0n)add('contract_execution','warning','contracts',c.id,'paidAmount',dec(total),dec(paid),dec(left),c.currency||'','合同累计付款超过合同金额')
+    if(present(c.remainingAmount)){const got=pill(c.remainingAmount,2);if(got==null||got!==left)add('contract_execution','error','contracts',c.id,'remainingAmount',dec(left),c.remainingAmount,got==null?null:dec(left-got),c.currency||'','合同剩余额度不符')}
+   }
+  })
+  rule('progress_amount',()=>{
+   const fields=['planAmountNet','planAmountAOA','planNetAOA','actualAmountNet','actualAmountAOA','bookAmountNet','bookAmountAOA']
+   for(const r of list(db.progress)){
+    try{
+     if(!fields.some(f=>present(r[f]))&&!present(r.planAmount)&&!present(r.actualAmount)&&!present(r.bookAmount))continue
+     const expected=progressFields(r)
+     for(const f of fields){
+      if(!present(r[f]))continue
+      const got=pill(r[f],2),want=pill(expected[f],2)
+      if(got==null||want==null||got!==want)add('progress_amount','error','progress',r.id,f,want==null?null:dec(want),r[f],got==null||want==null?null:dec(got-want),r.currency||'','进度折算金额与原始金额重算不一致')
+     }
+    }catch(e){add('progress_amount','error','progress',r.id,'',null,null,null,r.currency||'',e.message)}
+   }
+  })
+  rule('cip_capitalization',()=>{
+   const pool=new Map(),single=new Map();let globalPool=0n,globalTransfer=0n
+   for(const r of list(db.cip)){
+    try{
+     const c=amounts(r).amountNetAOA
+     pool.set(r.projectId,(pool.get(r.projectId)||0n)+c);globalPool+=c
+     if(present(r.closingBalance)){const got=pill(r.closingBalance,2);if(got!==c)add('cip_capitalization','error','cip',r.id,'closingBalance',dec(c),r.closingBalance,got==null?null:dec(c-got),r.currency||'','在建工程归集金额不符')}
+    }catch(e){add('cip_capitalization','error','cip',r.id,'',null,r.amount,null,r.currency||'',e.message)}
+   }
+   for(const t of list(db.transfers)){
+    const amt=pill(t.amount,2);if(amt==null){add('cip_capitalization','error','transfers',t.id,'amount',null,t.amount,null,'','转固金额无效');continue}
+    globalTransfer+=amt
+    const src=Array.isArray(t.fromProjectIds)?[...new Set(t.fromProjectIds)]:[]
+    if(src.length!==1){if(!src.length)add('cip_capitalization','error','transfers',t.id,'fromProjectIds','1',0,null,'','转固缺少来源项目');continue}
+    // 多项目合并转固只做全局容量校验；单项目转固逐项目校验。
+    if(src.length===1)single.set(src[0],(single.get(src[0])||0n)+amt)
+   }
+   for(const [pid,used] of single){
+    const got=pool.get(pid)||0n
+    if(used>got)add('cip_capitalization','error','projects',pid,'transferredAmount',dec(got),dec(used),dec(got-used),'AOA','项目转固金额超过在建工程归集成本')
+   }
+   if(globalTransfer>globalPool)add('cip_capitalization','error','transfers','','totalAmount',dec(globalPool),dec(globalTransfer),dec(globalPool-globalTransfer),'AOA','累计转固金额超过在建工程归集总额')
+  })
+  rule('asset_net_value',()=>{
+   for(const a of list(db.assets)){
+    const orig=pill(a.originalValue,2),dep=pill(a.accumulatedDepreciation??0,2),imp=pill(a.impairment??0,2)
+    if(orig==null||dep==null||imp==null){add('asset_net_value','error','assets',a.id,'originalValue',null,a.originalValue,null,'','资产原值或折旧无效');continue}
+    const net=orig-dep-imp
+    if(net<0n)add('asset_net_value','error','assets',a.id,'accumulatedDepreciation',dec(orig-imp),dec(dep),dec(net),'','累计折旧超过原值减减值准备')
+    if(present(a.netBookValue)){const got=pill(a.netBookValue,2);if(got==null||got!==net)add('asset_net_value','error','assets',a.id,'netBookValue',dec(net),a.netBookValue,got==null?null:dec(net-got),'','固定资产账面净值不符')}
+    if(present(a.depreciationMonths)&&present(a.transferDate)&&Number.isSafeInteger(Number(a.depreciationMonths))&&Number(a.depreciationMonths)>0&&a.status!=='已处置'){
+     const d=new Date(String(a.transferDate)+'T12:00:00'),now=new Date()
+     if(Number.isFinite(+d)){
+      const months=Math.max(0,(now.getFullYear()-d.getFullYear())*12+now.getMonth()-d.getMonth())
+      try{
+       const should=fixed(String(depreciation(a.originalValue,a.residualRate??0,Number(a.depreciationMonths),months).should))
+       if(dep!==should)add('asset_net_value','warning','assets',a.id,'accumulatedDepreciation',dec(should),dec(dep),dec(should-dep),'','累计折旧与按折旧期限计算值不一致')
+      }catch{}
+     }
+    }
+   }
+  })
+  rule('ledger_balance',()=>{
+   const batches=list(ledgers?.batches).filter(b=>b&&!b.aoa&&[1,2].includes(b.kind))
+   const data=list(ledgers?.data)
+   const sums=new Map(),seen=new Set()
+   const balance=(entity,id,r,extra)=>{
+    if(!present(r.opening)&&!present(r.closing))return
+    try{
+     const o=signed(r.opening),d=signed(r.debit),c=signed(r.credit),cl=signed(r.closing)
+     if(o+d-c!==cl)add('ledger_balance','error',entity,id,'closing',dec(o+d-c),dec(cl),dec(o+d-c-cl),r.currency||'','科目余额期初加借贷不等于期末')
+    }catch(e){add('ledger_balance','error',entity,id,'',null,null,null,r.currency||'',e.message)}
+   }
+   for(const b of batches){
+    for(const [i,r] of list(b.records).entries()){
+     const id=b.name+'#'+(i+1)
+     if(b.kind===1){
+      try{
+       const d=signed(r.debit),c=signed(r.credit)
+       const k=JSON.stringify([ledgerNorm(r.company),ledgerNorm(r.period),ledgerNorm(r.voucher),ledgerNorm(r.currency)])
+       sums.set(k,{n:(sums.get(k)?.n||0n)+d-c,id,currency:r.currency,company:r.company,period:r.period,voucher:r.voucher})
+      }catch(e){add('ledger_balance','error','batches',id,'debit',null,r.debit,null,r.currency||'',e.message)}
+     }else balance('batches',id,r)
+    }
+   }
+   for(const r of data){
+    if(r.voucher&&r.line)try{
+     const d=signed(r.debit),c=signed(r.credit)
+     const k=JSON.stringify([ledgerNorm(r.company),ledgerNorm(r.period),ledgerNorm(r.voucher),ledgerNorm(r.currency)])
+     sums.set(k,{n:(sums.get(k)?.n||0n)+d-c,id:r.id,currency:r.currency,company:r.company,period:r.period,voucher:r.voucher})
+    }catch(e){add('ledger_balance','error','data',r.id,'debit',null,r.debit,null,r.currency||'',e.message)}
+    else if(r.opening&&r.closing)balance('data',r.id,r)
+   }
+   for(const [k,v] of sums)if(v.n)add('ledger_balance','error','batches',v.id,'voucher',v.voucher,dec(v.n),dec(v.n),v.currency||'','同一凭证借贷不平衡')
+  })
+  const failedCount=errors(),warningCount=out.filter(x=>x.severity==='warning').length
+  return {ok:failedCount===0,checkedAt:new Date().toISOString(),summary:{totalRules:total,passedRules:passed,failedCount,warningCount},discrepancies:out}
+ }
+ return {signed,fixed,convertedCents,amounts,progressLine,progressFields,fromPercent,exchange,depreciation,splitAsset,checkMoney,references,capacity,check,reconcile}
 })()
 if(typeof module!=='undefined')module.exports=Finance
+
 </script>
 <script>
 'use strict'
@@ -3915,8 +4078,51 @@ function viewData(){
     '<div class="doc-grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">'+counts.map(c=>
       '<div class="doc-card" style="padding:10px"><div class="dc-title">'+esc(c.t)+'</div><div class="stat-value" style="font-size:20px;margin-top:5px">'+c.n+'</div>'+
       '<div class="dc-foot"><button class="btn btn-sm" onclick="openImportWizard(\''+c.k+'\')">导入</button><button class="btn btn-sm" onclick="exportCurrentCSV(\''+c.k+'\')">导出</button></div></div>').join('')+'</div>'+
-    '<button class="btn btn-primary" style="margin-top:14px;width:100%" onclick="openImportWizard()">＋ 开始导入表格</button></div></div></div>';
+    '<button class="btn btn-primary" style="margin-top:14px;width:100%" onclick="openImportWizard()">＋ 开始导入表格</button></div></div>'+
+    '<div class="panel col-6"><div class="panel-head"><h3>财务对账与记录历史</h3><button class="btn" onclick="runReconcile()">执行财务对账</button></div><div class="panel-body">'+
+    '<div class="alert alert-info">财务对账独立检查七项勾稽关系，不修改数据。单条历史恢复会先创建备份，校验通过后写入并保留审计日志。</div>'+
+    '<pre id="reconcileOut" style="white-space:pre-wrap;max-height:160px;overflow:auto;font-size:12px"></pre>'+
+    '<div class="divider"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
+    '<select id="historyEntity" class="input" style="width:auto">'+[['projects','项目'],['suppliers','供应商'],['projectSuppliers','项目供应商'],['contracts','合同'],['documents','工程资料'],['progress','进度'],['payments','付款'],['payables','应付'],['cip','在建工程'],['transfers','转固'],['assets','资产'],['assetChanges','资产变更']].map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select>'+
+    '<input id="historyId" class="input" style="flex:1;min-width:120px" maxlength="120" placeholder="记录编号">'+
+    '<button class="btn" onclick="loadRecordHistory()">查看历史版本</button></div>'+
+    '<div id="recordHistoryPanel"></div></div></div></div>';
   return h;
+}
+let historyReqId=0
+function runReconcile(){
+  const el=$('#reconcileOut');if(el)el.textContent='正在对账…'
+  parent.postMessage({action:'reconcile',requestId:'r'+(++historyReqId)},'*')
+}
+function renderReconcile(rec){
+  const el=$('#reconcileOut');if(!el)return
+  const s=rec.summary||{},d=rec.discrepancies||[]
+  el.textContent='规则通过 '+s.passedRules+' / '+s.totalRules+'，错误 '+s.failedCount+' 项，提示 '+s.warningCount+' 项 · '+new Date(rec.checkedAt).toLocaleString('zh-CN')+'\n'+(d.length?d.slice(0,30).map(x=>'['+(x.severity==='error'?'错误':'提示')+'] '+x.rule+' · '+x.entity+' '+x.recordId+' · '+(x.message||'')).join('\n'):'七项勾稽关系全部通过。')
+}
+function loadRecordHistory(){
+  const entity=$('#historyEntity').value,id=($('#historyId').value||'').trim()
+  if(!id)return toast('请填写记录编号')
+  const el=$('#recordHistoryPanel');if(el)el.textContent='读取历史版本…'
+  parent.postMessage({action:'recordHistory',requestId:'h'+(++historyReqId),entity,id},'*')
+}
+function renderRecordHistory(m){
+  const el=$('#recordHistoryPanel');if(!el)return
+  el.dataset.entity=m.entity;el.dataset.id=m.id
+  const list=m.value||[]
+  if(!list.length){el.innerHTML='<div class="alert alert-info">该记录暂无历史版本。</div>';return}
+  el.innerHTML='<div style="display:flex;gap:8px;align-items:center;margin:8px 0"><input id="restoreRecordReason" class="input" style="flex:1" maxlength="240" placeholder="单条恢复必须填写原因"><span class="muted">'+esc(m.entity+' '+m.id)+'</span></div>'+
+    list.slice().reverse().slice(0,30).map(h=>{
+      const diffs=(h.diff||[]).map(d=>'<span style="display:inline-block;margin-right:10px">'+esc(d.field)+': '+esc(JSON.stringify(d.before))+' → '+esc(JSON.stringify(d.after))+'</span>').join('')
+      const btn=(h.before?'<button class="btn btn-sm recordRestoreBtn" data-seq="'+h.seq+'" data-which="before">恢复到修改前</button>':'')+(h.after?' <button class="btn btn-sm recordRestoreBtn" data-seq="'+h.seq+'" data-which="after">恢复到修改后</button>':'')
+      return '<div style="border-top:1px solid #eee;padding:8px 0"><div><b>#'+h.seq+' · '+esc(h.action||'')+'</b> · '+esc(new Date(h.stamp).toLocaleString('zh-CN'))+' · '+esc(h.source||'')+' '+btn+'</div><div class="muted" style="overflow-wrap:anywhere">'+(diffs||'无字段变化')+'</div></div>'
+    }).join('')
+  el.querySelectorAll('.recordRestoreBtn').forEach(b=>b.onclick=()=>restoreRecordVersion(m.entity,m.id,Number(b.dataset.seq),b.dataset.which))
+}
+function restoreRecordVersion(entity,id,seq,which){
+  const input=$('#restoreRecordReason'),reason=(input?.value||'').trim()
+  if(!reason)return toast('请先填写恢复原因')
+  if(!confirm('确认将该记录恢复到该历史版本？将先创建备份、校验关联并保留操作日志。'))return
+  parent.postMessage({action:'restoreRecord',requestId:'s'+(++historyReqId),entity,id,seq,which,reason},'*')
 }
 function downloadBackup(){
   const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});
@@ -4131,6 +4337,24 @@ addEventListener('message',ev=>{
  const m=ev.data
  if(m.action==='committed'){
   if(entityCommit&&entityCommit.receipt===m.receipt)entityCommit.finish(m.ok===true)
+  return
+ }
+ if(m.action==='reload'&&initialized){
+  if(m.db)DB=m.db
+  renderView();updateStorageInfo();parent.postMessage({action:'ready',info:window.api.info()},'*')
+  return
+ }
+ if(m.action==='recordHistoryResult'){renderRecordHistory(m);return}
+ if(m.action==='reconcileResult'){renderReconcile(m.value);return}
+ if(m.action==='recordHistoryError'||m.action==='reconcileError'){
+  const el=m.action==='recordHistoryError'?$('#recordHistoryPanel'):$('#reconcileOut');if(el)el.textContent=m.error;return
+ }
+ if(m.action==='restoreRecordResult'){
+  if(m.ok){
+   toast('记录已恢复')
+   const el=$('#recordHistoryPanel')
+   if(el?.dataset.entity)parent.postMessage({action:'recordHistory',requestId:'h'+(++historyReqId),entity:el.dataset.entity,id:el.dataset.id},'*')
+  }else toast('恢复失败：'+m.error)
   return
  }
  if(m.action==='view'||m.action==='cancelRead')cancelRead()

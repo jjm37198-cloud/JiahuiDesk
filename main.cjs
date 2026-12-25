@@ -1,5 +1,5 @@
 const {app,BrowserWindow,ipcMain,shell,dialog,powerMonitor,Notification}=require('electron')
-const path=require('node:path'),Store=require('./store.cjs')
+const path=require('node:path'),Store=require('./store.cjs'),gate=require('./gate.cjs'),Rules=require('./rules.cjs')
 const smoke=process.argv.includes('--desk-test')
 if(smoke)app.setPath('userData',require('node:fs').mkdtempSync(path.join(app.getPath('temp'),'desk-')))
 let copies
@@ -21,11 +21,15 @@ app.whenReady().then(async()=>{
  const source=[root+'-Trial17',root+'-Trial16',root].find(d=>require('node:fs').existsSync(path.join(d,'accounting.sqlite')))||root
  store=smoke?new Store(root):require('./trial.cjs')(root+'-Trial18',source,()=>dialog.showMessageBoxSync({message:'复制已有数据到独立试用库？',detail:'来源：'+source+'。仅复制数据库及库内附件，之后两份数据互不影响。',buttons:['使用空白试用库','复制并验证'],defaultId:0,cancelId:0})===1)
 
- if(!smoke)store.review=(items,source)=>dialog.showMessageBoxSync(win,{
-  type:'warning',title:'财务数据复核',message:source+' · '+items.length+' 项复核'+(items.some(x=>x.startsWith('疑似重复'))?'（含疑似重复，请先核实）':''),
-  detail:items.slice(0,6).map(s=>s.slice(0,120)).join('\n')+(items.length>6?'\n其余 '+(items.length-6)+' 项请返回预览核查。':'')+'\n请核对来源、金额、币种、合同及批次范围。未核对请取消。',
-  buttons:['取消，返回检查','我已核对，确认保存'],defaultId:0,cancelId:0
- })===1
+ if(!smoke)store.review=(items,source)=>{
+  const warn=items.filter(x=>String(x).startsWith('复核预警'))
+  const ok=dialog.showMessageBoxSync(win,{
+   type:'warning',title:'财务数据复核',message:source+' · '+items.length+' 项复核'+(items.some(x=>x.startsWith('疑似重复'))?'（含疑似重复，请先核实）':''),
+   detail:items.slice(0,6).map(s=>s.slice(0,120)).join('\n')+(items.length>6?'\n其余 '+(items.length-6)+' 项请返回预览核查。':'')+'\n请核对来源、金额、币种、合同及批次范围。未核对请取消。',
+   buttons:['取消，返回检查','我已核对，确认保存'],defaultId:0,cancelId:0
+  })===1
+  return ok?{ok:true,reason:warn.length?'界面复核确认：已核对 '+warn.length+' 项累计预警':''}:false
+  }
  const pendingReview=store.inspection('deskV1')
  if(pendingReview&&!smoke)dialog.showErrorBox('历史数据需复核',pendingReview+'。请先备份并修正，复核前请勿使用相关统计。')
  const safety=new (require('./safety.cjs'))(store,guard)
@@ -97,7 +101,7 @@ app.whenReady().then(async()=>{
  }
  win.on('close',e=>{if(busy){e.preventDefault();dialog.showErrorBox('请稍候','后台操作完成后再关闭工作台')}})
  win.on('focus',()=>win.flashFrame(false))
- ipcMain.on('desk',(e,op,k,v,source)=>{
+ ipcMain.on('desk',(e,op,k,v,source,evidence)=>{
  try{
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
  if(busy&&['apply16','restore','import','manual'].includes(op))throw Error('后台操作尚未完成')
@@ -108,7 +112,7 @@ app.whenReady().then(async()=>{
   if(require('node:crypto').createHash('sha256').update(value).digest('hex')!==v.hash)throw Error('来源已变化，请重新预览')
   store.replace(value,op==='restore'?'备份恢复':'完整导入',file,v.reason.trim().slice(0,300),v)
  }
- const ops={inspection:()=>store.inspection(k),safety:safetyInfo,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:applyRestore,import:applyRestore,folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
+ const ops={inspection:()=>store.inspection(k),safety:safetyInfo,secondFolder,stopSecond:()=>safety.configure(''),history:()=>store.history(k,v),testing:()=>smoke,op16:()=>store.checkpoint(),draft16:()=>store.draftOnly(k,v),stats:()=>store.stats(),pin16:()=>store.snaps.pin(k,v),plan16:()=>store.retention(k),apply16:()=>store.retention(k,v,true),openDocument:()=>openDocument(k,v),attention:()=>attention(k),read:()=>store.get(k),write:()=>store.set(k,v,['工程导入','工程恢复','清空工程','重置工程','撤销导入','表格导入','双表导入'].includes(source)?source:undefined,undefined,evidence),checkReview:()=>{const prev=JSON.parse(store.get('deskV1')||'{}'),next=JSON.parse(v),items=gate.changes(next,prev,source);return {items,evidenceRequired:Rules.evidenceRequired(items)}},periods:()=>store.periodLockInfo(),lockPeriod:()=>store.lockPeriod(k,v),unlockPeriod:()=>store.unlockPeriod(k,v),reconcile:()=>store.reconcile(),upgradeDiff:()=>store.lastUpgrade,recordHistory:()=>store.recordHistory(k,v),restoreRecord:()=>store.restoreRecord(k,v?.id,v?.seq,v?.which,v?.reason),info:()=>({items:store.list(),problem:[problem,safety.state.manualError,safety.state.problem,safety.state.error].filter(Boolean).join(" · ")}),manual,restore:applyRestore,import:applyRestore,folder:()=>{shell.openPath(store.dir).then(s=>{if(s)dialog.showErrorBox('打开失败',s)})}}
  if(!Object.hasOwn(ops,op))throw Error('无效操作')
  e.returnValue={value:ops[op]()}
  }catch(err){
