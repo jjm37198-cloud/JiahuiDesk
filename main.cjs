@@ -124,7 +124,7 @@ app.whenReady().then(async()=>{
    await fusionCheck()
    if(!await window.deskAsync('manual'))throw Error('后台备份失败')
    if(!Number.isInteger(await window.deskAsync('health16')))throw Error('后台完整性检查失败')
-   document.querySelector('#n1').click()
+   document.querySelector('#ntoday').click()
    if(page!==1)throw Error('导航事件绑定失败')
    go(1);tabAt(2);edit()
    const ledger=document.getElementById('editor')

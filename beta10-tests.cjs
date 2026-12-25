@@ -10,6 +10,7 @@ assert.equal(pkg.version,'2.0.0-beta.10')
 assert(pkg.scripts.test.includes('beta10-tests.cjs'))
 assert(store.includes("version='2.0.0-beta.10'"))
 assert(main.includes('paths:()=>({app:app.getAppPath(),data:path.dirname(store.dbPath),version:app.getVersion()})'),'paths op')
+assert(main.includes("querySelector('#ntoday').click()")&&!main.includes("querySelector('#n1')"),'桌面冒烟导航按钮')
 assert(eng.includes(fs.readFileSync('finance.js','utf8')),'finance.js 嵌入不一致')
 assert(eng.includes(fs.readFileSync('input.js','utf8')),'input.js 嵌入不一致')
 

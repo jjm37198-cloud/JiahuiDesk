@@ -1597,6 +1597,8 @@ function docEditor(i=-1){
  '<label class=full><span><input name=star type=checkbox '+(d.star?'checked':'')+'> 加入收藏，在首页快速查阅</span></label>'+
  '<span role=alert class="full danger" id=docError></span><button class="primary full" id=save15>保存资料</button></form>'
  const form=$('docForm')
+ const dropZone=p.querySelector?p.querySelector('.file-drop'):null
+ if(dropZone)dropZone.addEventListener('click',e=>{if(e.target&&e.target.id==='pick15')return;$('pick15').click()})
  $('pick15').onchange=()=>{const file=$('pick15').files[0];if(file)applyDocFile(file)}
  form.onsubmit=async e=>{
   e.preventDefault()
