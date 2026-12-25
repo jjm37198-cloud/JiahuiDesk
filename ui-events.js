@@ -1,7 +1,7 @@
 'use strict'
 // Only named actions are accepted. Attribute values are never evaluated as JavaScript.
 ;(()=>{
- const calls={switchMode,startTrial,memberEdit,memberState,personTasks,tabAt,csv,edit,teamTasks,delegateTask,projectAt,act,agenda,go,fromMeeting,projectInfo,docEditor,showReminder,openRule,scanRules,toggleRule,removeRule,aoExport,aoCommit,aoHistory,importTemplate,trySample,exportIssues,applyImport,batchDetails,exportBatch,removeLedgerBatch,regenerateReport,copyReport,textReport,xlsxReport,viewDoc,monthJump,configReminder,exportChecklist,closeTools,resolveDeadline,finishReminder,toggleDoc,docFilter,groupDoc,openDoc,saveDocCopy,deleteDoc,health16,pin16,assign,deskHandle,deskTab,exportAudit,jump,logPage,protectDesk,source,task,apExport,apChange}
+ const calls={switchMode,startTrial,memberEdit,memberState,personTasks,tabAt,csv,edit,teamTasks,delegateTask,projectAt,act,agenda,go,fromMeeting,projectInfo,docEditor,showReminder,openRule,scanRules,toggleRule,removeRule,aoExport,aoCommit,aoHistory,importTemplate,trySample,exportIssues,applyImport,batchDetails,exportBatch,removeLedgerBatch,regenerateReport,copyReport,textReport,xlsxReport,viewDoc,monthJump,configReminder,exportChecklist,closeTools,resolveDeadline,finishReminder,toggleDoc,docFilter,groupDoc,openDoc,saveDocCopy,deleteDoc,health16,reconcile16,pin16,assign,deskHandle,deskTab,exportAudit,jump,logPage,protectDesk,source,task,apExport,apChange,fusionRiskTab,openSelfTest,exportTestTemplates,dropFile,clearImport,clearDocFile}
  const click={
   'pop.close()':()=>$('pop').close(),
   'showArchive=!showArchive;render()':()=>{showArchive=!showArchive;render()},
@@ -60,6 +60,22 @@
    case "changeRisk(this.value);summary('risk')":changeRisk(value);return summary('risk')
    default:throw Error('未注册的字段操作')
   }
+ }
+ const dropZone=e=>{const t=e.target;return t&&t.closest?t.closest('[data-drop]'):null}
+ const fileOf=e=>{const t=e.dataTransfer;if(!t)return null;if(t.files&&t.files[0])return t.files[0];if(t.items&&t.items[0]&&t.items[0].getAsFile)return t.items[0].getAsFile();return null}
+ for(const event of ['dragover','dragleave','drop']){
+  document.addEventListener(event,e=>{
+   const el=dropZone(e)
+   if(!el)return
+   if(event==='dragover'){e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='copy';el.classList.add('dragging');return}
+   if(event==='dragleave'){el.classList.remove('dragging');return}
+   e.preventDefault();el.classList.remove('dragging')
+   const file=fileOf(e)
+   if(!file)return
+   const spec=el.getAttribute('data-drop')||''
+   const [kind,arg]=spec.split(':')
+   dropFile(kind,arg==null||arg===''?null:arg,file)
+  },false)
  }
  for(const event of ['click','change','input','keydown','toggle']){
   const attr='data-ui-'+event

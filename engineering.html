@@ -351,7 +351,50 @@ input.calc-input:focus{background:#f1f5f9;box-shadow:none}
 }
 @media(min-width:761px){.overlay{display:none!important}}
 
-#sidebar,#overlay,#hamburger,.crumb,#btnQuickBackup{display:none!important}.topbar{height:54px;justify-content:flex-end;background:#f4f7fb;border:none}.top-actions{margin-left:auto}.content{padding:10px 20px 60px}.main{margin:0!important}body{background:#f4f7fb}</style>
+#sidebar,#overlay,#hamburger,.crumb,#btnQuickBackup{display:none!important}
+.topbar{display:none!important}
+.main{margin:0!important}
+.content{padding:14px 22px 60px;max-width:1640px;margin:0 auto}
+body{background:#f4f6f9;color:#0f172a}
+:root{--primary:#2563eb;--primary-l:#eff6ff}
+.page-head{margin-bottom:12px;gap:10px}
+.page-desc{display:none}
+.page-title{font-size:20px}
+.panel{border-radius:12px;box-shadow:0 1px 2px #0f172a08}
+.panel-head h3{font-size:15px}
+.panel-body{padding:14px 16px}
+.stat{border-radius:11px;box-shadow:0 1px 2px #0f172a08}
+.stat-value{font-size:22px}
+.stats-grid{gap:12px}
+.tbl td,.tbl th{padding:9px 10px}
+.tbl th{background:#f8fafc;color:#64748b}
+.tbl td.actions,.tbl th.actions{white-space:nowrap}
+.alert{padding:10px 12px;margin-bottom:8px}
+.alert-info{background:#eff6ff;color:#1e40af}
+.subtabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.subtabs button{border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;background:transparent;color:#64748b;padding:9px 14px;margin-bottom:-1px;font-size:13.5px}
+.subtabs button.on,.subtabs button:hover{background:#fff;color:#1d4ed8;border-color:var(--line);font-weight:600}
+.subtabs button.on{box-shadow:inset 0 3px 0 #2563eb}
+details.note-fold{margin:0 0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 14px}
+details.note-fold>summary{cursor:pointer;color:#475569;font-size:13px;font-weight:600}
+details.note-fold[open]>summary{margin-bottom:8px}
+details.note-fold .alert{margin-bottom:6px}
+.danger-zone{margin-top:16px;border:1px solid #fecaca;border-radius:10px;background:#fff;padding:12px 14px}
+.danger-zone>summary{color:#b91c1c;font-weight:600;cursor:pointer}
+.file-drop{position:relative;border:1.5px dashed #93c5fd;border-radius:10px;background:#f8fbff;padding:12px;margin-top:6px;text-align:center;color:#1e40af}
+.file-drop.dragging,.file-drop.has-file{background:#eff6ff;border-color:#2563eb}
+.file-drop input[type=file]{display:block;width:100%;margin-top:8px}
+.file-card{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:9px;margin-top:8px;flex-wrap:wrap;text-align:left}
+.file-card.error{border-color:#fecaca;background:#fef2f2}
+.file-card .fc-main{flex:1;min-width:140px;overflow-wrap:anywhere}
+.file-card b{display:block;font-size:13px}
+.file-card small{display:block;color:#64748b;margin-top:2px}
+.file-card.error small{color:#b91c1c}
+.dropzone{border:1.5px dashed #93c5fd;background:#f8fbff}
+.dropzone.has-file{border-style:solid;border-color:#86efac;background:#f0fdf4}
+.dropzone.dragging{border-color:#2563eb;background:#eff6ff}
+.actions button,.tree-actions button{font-size:12.5px}
+</style>
 </head>
 <body>
 <div id="app">
@@ -1832,6 +1875,86 @@ $('#modalClose').onclick=closeModal;
 $('#modalMask').addEventListener('mousedown',e=>{if(e.target.id==='modalMask')closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modalMask').classList.contains('show'))closeModal()});
 
+/* ---------- Beta 10: 分组页签 / 模板 / 记录历史 / 附件拖入 ---------- */
+const GROUP_VIEWS={
+ projects:[['项目档案','projects'],['供应商','suppliers'],['项目供应商匹配','projectSuppliers']],
+ progress:[['进度监控','progress'],['工程资料','documents']],
+ payments:[['付款管理','payments'],['供应商应付比对','payables'],['应付账款分析','@ap']],
+ assets:[['在建工程','cip'],['转固管理','transfer'],['固定资产','assets'],['资产变更','assetChanges']],
+ contracts:[['合同台账','contracts']]
+};
+function groupTabs(v){
+ const g=Object.values(GROUP_VIEWS).find(list=>list.some(x=>x[1]===v));
+ if(!g)return '';
+ return '<nav class="subtabs">'+g.map(([l,k])=>'<button class="'+(k===v?'on':'')+'" onclick="switchGroupView(\''+k+'\')">'+esc(l)+'</button>').join('')+'</nav>';
+}
+function switchGroupView(v){
+ if(v==='@ap'){parent.postMessage({action:'open',key:'ap'},'*');return}
+ renderView(v);
+}
+function workbookDownload(name,sheets){
+ const wb=XLSX.utils.book_new();
+ for(const sh of sheets)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sh.rows),String(sh.name).slice(0,31));
+ const out=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+ a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+function entityHeaders(k){
+ return (ENTITIES[k]?.fields||[]).filter(f=>f.t!=='file'&&f.k!=='id'&&!f.importHidden).map(f=>f.l);
+}
+function downloadEntityTemplate(k){
+ k=k||(typeof IMPORT!=='undefined'&&IMPORT.entKey)||'projects';
+ const ent=ENTITIES[k];if(!ent)return toast('请选择要下载模板的台账','err');
+ workbookDownload('导入模板-'+ent.title+'-'+today()+'.xlsx',[
+  {name:ent.title,rows:[entityHeaders(k)]},
+  {name:'填写说明',rows:[['填写说明'],['1. 第一行表头请勿修改字段名称；从第二行开始填写数据。'],['2. 金额最多两位小数；币种使用 CNY / USD / EUR / AOA；外币请填正汇率。'],['3. 请先建立项目档案与供应商，再导入合同、进度、应付与付款。'],['4. 本模板只用于导入「'+ent.title+'」台账。']]}
+ ]);
+ toast('已下载「'+ent.title+'」导入模板');
+}
+function exportAllTemplates(){
+ const keys=Object.keys(ENTITIES);
+ const sheets=keys.map(k=>({name:ENTITIES[k].title.slice(0,31),rows:[entityHeaders(k)]}));
+ sheets.push({name:'使用说明',rows:[['工程台账导入模板包'],['每个工作表对应一类台账，第一行是表头，从第二行开始填写数据。'],['建议先在示例库试导入确认无误，再用于正式库。'],['高危操作：清空或重置数据前请先导出工程 JSON 备份。']]});
+ workbookDownload('工程台账导入模板包-'+today()+'.xlsx',sheets);
+ toast('工程台账导入模板包已下载');
+}
+function openRecordHistory(entity,id){
+ if(!Object.hasOwn(ENTITIES,entity)||!id)return;
+ openModal({title:'历史版本 · '+ENTITIES[entity].title,wide:true,
+  body:'<div id="recordHistoryPanel" data-entity="'+esc(entity)+'" data-id="'+esc(id)+'"><div class="alert alert-info">正在读取历史版本…</div></div>',
+  buttons:[{t:'关闭',c:'btn',act:'cancel'}]});
+ parent.postMessage({action:'recordHistory',requestId:'h'+(++historyReqId),entity,id},'*');
+}
+let engPickedFiles={};
+function engFileCardHTML(file){
+ return '<div class="fc-main"><b>✓ 已选文件：'+esc(file.name)+'</b><small>'+Math.max(1,Math.ceil((file.size||0)/1024))+' KB</small></div><button type="button" class="btn btn-sm" onclick="clearEngFile(this)">清除</button>';
+}
+function setEngFile(zone,file){
+ if(!zone||!file)return;
+ const key=zone.getAttribute('data-dropfile');
+ engPickedFiles[key]=file;
+ window.__pickedFiles=engPickedFiles;
+ const card=zone.querySelector('.file-card');
+ if(card){card.innerHTML=engFileCardHTML(file);card.style.display='flex'}
+ zone.classList.add('has-file');
+}
+function pickEngFile(input,key){
+ const zone=input.closest?.('[data-dropfile]')||document.querySelector('[data-dropfile="'+key+'"]');
+ if(input.files&&input.files[0])setEngFile(zone,input.files[0]);
+}
+function clearEngFile(btn){
+ const zone=btn?.closest?.('[data-dropfile]');
+ if(!zone)return;
+ const key=zone.getAttribute('data-dropfile');
+ delete engPickedFiles[key];
+ zone.classList.remove('has-file');
+ const card=zone.querySelector('.file-card');if(card){card.innerHTML='';card.style.display='none'}
+ const fi=document.getElementById('f_'+key);if(fi)fi.value='';
+}
+document.addEventListener('dragover',e=>{const z=e.target?.closest?.('[data-dropfile]');if(z){e.preventDefault();z.classList.add('dragging')}});
+document.addEventListener('dragleave',e=>{const z=e.target?.closest?.('[data-dropfile]');if(z)z.classList.remove('dragging')});
+document.addEventListener('drop',e=>{const z=e.target?.closest?.('[data-dropfile]');if(!z)return;e.preventDefault();z.classList.remove('dragging');const f=e.dataTransfer?.files?.[0];if(f)setEngFile(z,f)});
+
 /* ---------- 标签样式 ---------- */
 function tagClass(type,v){
   const map={
@@ -1920,7 +2043,7 @@ function fieldInput(f,val){
     case 'month':
       inner='<input type="month" id="'+id+'" data-k="'+f.k+'" value="'+esc(v)+'">';break;
     case 'file':
-      inner='<div data-file="'+f.k+'"><input type="file" id="'+id+'" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" style="padding:6px">'+
+      inner='<div data-file="'+f.k+'" data-dropfile="'+esc(f.k)+'" class="file-drop"><span class="tiny">拖入附件到此处，或点击选择</span><input type="file" id="'+id+'" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" style="padding:6px" onchange="pickEngFile(this,\''+esc(f.k)+'\')"><div class="file-card" style="display:none;margin-top:8px"></div>'+
         (v?'<div class="tiny" style="margin-top:5px">当前附件：<span id="fileNameLbl">'+esc(v.name||'已上传')+'</span> '+
           '<button type="button" class="btn btn-sm btn-danger" id="clearFile">移除</button>'+
           (v.data&&String(v.data).startsWith('data:image')?'<br><img src="'+v.data+'" style="max-height:110px;margin-top:6px;border-radius:6px">':'')+'</div>':'')+'</div>';break;
@@ -2173,9 +2296,10 @@ function collectForm(entKey,root){
     }else if(f.t==='file'){
       const old=(window.__editingRec||{})[f.k];
       const fi=$('#f_'+f.k,root||$('#modalBody'));
-      if(fi&&fi.files&&fi.files[0]){
-        out[f.k]={name:fi.files[0].name,size:fi.files[0].size,data:null};
-        window.__pendingFile={key:f.k,file:fi.files[0]};
+      const picked=(window.__pickedFiles||{})[f.k]||(fi&&fi.files&&fi.files[0]);
+      if(picked){
+        out[f.k]={name:picked.name,size:picked.size,data:null};
+        window.__pendingFile={key:f.k,file:picked};
       }else out[f.k]=old||null;
     }else if(f.t==='number'){
       out[f.k]=el&&el.value!==''?el.value:null;
@@ -2274,7 +2398,7 @@ function openPaymentDetail(id){
   }).join('');
   openModal({title:'付款记录详情',wide:true,
     body:'<div class="alert alert-info"><span>ⓘ</span><div>此处为只读摘要。返回付款台账后，可用该行「编辑 / 删除」按钮单独修改或删除。</div></div><div class="readonly-grid">'+rows+'</div>',
-    buttons:[{t:'关闭',c:'btn',act:'cancel'},{t:'编辑此记录',c:'btn btn-primary',onClick:()=>{closeModal();openEntityForm('payments',id)}}]});
+    buttons:[{t:'关闭',c:'btn',act:'cancel'},{t:'历史版本',c:'btn',onClick:()=>{closeModal();openRecordHistory('payments',id)}},{t:'编辑此记录',c:'btn btn-primary',onClick:()=>{closeModal();openEntityForm('payments',id)}}]});
 }
 function openEntityForm(entKey,id,afterSave,extraDefaults){
  if(entKey==='assetChanges'&&id&&DB.assetChanges.find(r=>r.id===id)?.applied)return toast('已生效记录只读','err')
@@ -2283,7 +2407,7 @@ function openEntityForm(entKey,id,afterSave,extraDefaults){
   let defaults=extraDefaults?Object.assign({},extraDefaults):null;
   if(!rec&&FILTER.project&&ENTITIES[entKey].fields.some(f=>f.k==='projectId')&&!(defaults&&defaults.projectId))
     defaults=Object.assign(defaults||{},{projectId:FILTER.project});
-  window.__editingRec=rec||null;window.__pendingFile=null;
+  window.__editingRec=rec||null;window.__pendingFile=null;engPickedFiles={};window.__pickedFiles=engPickedFiles;
   openModal({
     title:(id?'编辑':'新增')+ENTITIES[entKey].title,
     body:buildFormHTML(entKey,rec||defaults),
@@ -2365,10 +2489,25 @@ function deleteEntity(entKey,id){
 }
 
 /* ---------- 通用表格 ---------- */
+const CORE_COLS={
+ projects:['name','type','status','manager','budget'],
+ suppliers:['name','type','contact','phone'],
+ projectSuppliers:['projectId','supplierId','role','status'],
+ contracts:['contractNo','name','projectId','supplierId','amount','status'],
+ payments:['payDate','payee','projectId','amount','status','invoiceStatus'],
+ payables:['confirmDate','supplierId','projectId','amount','currency','dueDate'],
+ progress:['projectId','month','stage','actualPercent','bookPercent','confirmStatus'],
+ cip:['projectId','category','occDate','amount','currency'],
+ transfer:['projectId','assetName','transferDate','amount','depreciationMonths'],
+ assets:['cardNo','assetName','originalValue','accumulatedDepreciation','status'],
+ assetChanges:['changeDate','cardNo','changeType','afterValue','applied'],
+ documents:['title','category','projectId','docDate','docNo']
+};
 function entityTable(entKey,rows,opts){
   opts=opts||{};
   const ent=ENTITIES[entKey];
-  const cols=opts.cols||ent.fields.filter(f=>(f.list||f.req)&&!f.importHidden).slice(0,8);
+  const core=(CORE_COLS[entKey]||[]).map(k=>ent.fields.find(f=>f.k===k)).filter(Boolean);
+  const cols=opts.cols||(core.length?core:ent.fields.filter(f=>(f.list||f.req)&&!f.importHidden).slice(0,8));
   if(!rows.length)return '<div class="empty"><div class="big">▤</div>暂无数据'+(opts.emptyHint||'')+'</div>';
   let h='<div class="table-wrap"><table class="tbl"><thead><tr>';
   cols.forEach(f=>h+='<th'+(f.num?' class="num"':'')+'>'+esc(f.l)+'</th>');
@@ -2399,6 +2538,7 @@ function entityTable(entKey,rows,opts){
       h+='<td'+(f.num?' class="num"':'')+'>'+cell+'</td>';
     });
     h+='<td class="actions"><button onclick="openEntityForm(\''+entKey+'\',\''+r.id+'\')">编辑</button>'+
+      '<button onclick="openRecordHistory(\''+entKey+'\',\''+r.id+'\')">历史</button>'+
       archiveButton(entKey,r)+'<button class="del" onclick="deleteEntity(\''+entKey+'\',\''+r.id+'\')">删除</button></td></tr>';
   });
   h+='</tbody></table></div>';
@@ -2421,7 +2561,8 @@ function filterBar(entKey,opts){
   if(opts.months) h+='<select onchange="FILTER.month=this.value;renderView()" style="max-width:130px"><option value="">全部月份</option>'+
     monthOptions().map(m=>'<option value="'+m+'"'+(FILTER.month===m?' selected':'')+'>'+m+'</option>').join('')+'</select>';
   h+='<input type="text" class="search" placeholder="'+esc(opts.placeholder||'搜索后回车')+'" value="'+esc(FILTER.search)+'" onchange="FILTER.search=this.value;refreshTableOnly(\''+entKey+'\')" onkeydown="if(event.key===\'Enter\'){FILTER.search=this.value;refreshTableOnly(\''+entKey+'\')}">';
-  h+='<button class="btn" onclick="openImportWizard(\''+entKey+'\')">导入 Excel / 粘贴</button>';
+  if(['projects','suppliers','contracts','payments','payables','progress','cip','assets','documents'].includes(entKey))
+    h+='<button class="btn" onclick="openImportWizard(\''+entKey+'\')">导入'+(opts.label||ENTITIES[entKey].title)+' Excel</button>';
   h+='<button class="btn btn-primary" onclick="openEntityForm(\''+entKey+'\',null)">＋ 新增'+(opts.label||ENTITIES[entKey].title)+'</button>';
   if(opts.extraButtons)h+=opts.extraButtons;
   h+='</div>';
@@ -2580,7 +2721,7 @@ function viewProjects(){
         const sups=linksOf(p.id);
         h+='<tr><td><b>'+esc(p.name)+'</b><div class="faint tiny">'+esc(p.code||'')+'</div></td><td>'+tagClass('type',p.type)+'</td><td>'+tagClass('status',p.status)+'</td><td>'+
           (sups.length?sups.map(l=>'<div style="margin:2px 0">'+esc(suppName(l.supplierId))+' '+tagClass('linkRole',l.role)+(l.scope?' <span class="faint tiny">'+esc(l.scope)+'</span>':'')+'</div>').join(''):'<span class="faint">未关联供应商</span>')+
-          '</td><td><button onclick="manageProjectSuppliers(\''+p.id+'\')">供应商</button> <button onclick="openEntityForm(\'projects\',\''+p.id+'\')">编辑</button></td></tr>';
+          '</td><td><button onclick="manageProjectSuppliers(\''+p.id+'\')">供应商</button> <button onclick="openEntityForm(\'projects\',\''+p.id+'\')">编辑</button> <button onclick="openRecordHistory(\'projects\',\''+p.id+'\')">历史</button></td></tr>';
       });
       h+='</tbody></table></div>';
     }
@@ -2610,6 +2751,7 @@ function treeHTML(list){
         (p.type!=='日常项目'?'<button onclick="addChild(\''+p.id+'\')">＋子项目</button>':'')+
         '<button onclick="manageProjectSuppliers(\''+p.id+'\')">供应商</button>'+
         '<button onclick="openEntityForm(\'projects\',\''+p.id+'\')">编辑</button>'+
+        '<button onclick="openRecordHistory(\'projects\',\''+p.id+'\')">历史</button>'+
         archiveButton('projects',p)+'<button class="del" onclick="deleteProject(\''+p.id+'\')">删除</button></span></div>'+
       (children.length&&open?'<ul>'+treeHTML(children)+'</ul>':'')+'</li>';
   }).join('');
@@ -2642,7 +2784,7 @@ function viewDocuments(){
       '<div class="dc-meta">项目：'+esc(projName(d.projectId))+'</div><div class="dc-meta">日期：'+esc(fmtDate(d.docDate))+(d.docNo?' · '+esc(d.docNo):'')+'</div>'+
       (d.party?'<div class="dc-meta">单位：'+esc(d.party)+'</div>':'')+
       '<div class="dc-foot">'+(d.fileData?'<button class="btn btn-sm" onclick="downloadDoc(\''+d.id+'\')">下载附件</button>':'<span class="tiny faint">无附件</span>')+
-      '<span><button class="btn btn-sm" onclick="openEntityForm(\'documents\',\''+d.id+'\')">编辑</button> <button class="btn btn-sm btn-danger" onclick="deleteEntity(\'documents\',\''+d.id+'\')">删</button></span></div></div>';
+      '<span><button class="btn btn-sm" onclick="openEntityForm(\'documents\',\''+d.id+'\')">编辑</button> <button class="btn btn-sm" onclick="openRecordHistory(\'documents\',\''+d.id+'\')">历史</button> <button class="btn btn-sm btn-danger" onclick="deleteEntity(\'documents\',\''+d.id+'\')">删</button></span></div></div>';
   }).join('')+'</div>';
   h+='</div></div>';
   return h;
@@ -2753,11 +2895,8 @@ const pct=weighted(latest,scoped).a;
   });
   h+='</tbody></table></div>'+(rows.length?'':'<div class="empty">暂无进度数据</div>')+'</div></div>';
 
-  const cols=['projectId','month','stage','taskName','amountMode','currency','taxMode','taxRate','planAmount','planAmountNet',
-    'actualTaxBasis','actualAmount','actualAmountNet','planNetAOA','bookCurrency','bookTaxBasis','bookAmount','bookAmountNet','actualPercent','bookPercent','confirmStatus','confirmDate']
-    .map(k=>ENTITIES.progress.fields.find(f=>f.k===k)).filter(Boolean);
-  h+='<div class="panel"><div class="panel-head"><h3>'+(PROGRESS_MODE==='table'?'月度进度明细':'进度甘特图')+'</h3><span class="tiny faint">共 '+rows.length+' 条月度记录</span></div><div class="panel-body">';
-  h+= PROGRESS_MODE==='table'?entityTable('progress',rows,{cols:cols}):ganttHTML(rows);
+  h+='<div class="panel"><div class="panel-head"><h3>'+(PROGRESS_MODE==='table'?'月度进度明细':'进度甘特图')+'</h3><span class="tiny faint">共 '+rows.length+' 条月度记录 · 核心字段，完整字段点「编辑」查看</span></div><div class="panel-body">';
+  h+= PROGRESS_MODE==='table'?entityTable('progress',rows):ganttHTML(rows);
   h+='</div></div>';
   return h;
 }
@@ -2810,8 +2949,7 @@ const paidRows=rows.filter(paidRecord).filter(x=>!fxCheck(x)),aoaTotal=paidRows.
     '<div class="stat" style="--accent:#0891b2"><div class="stat-label">已开票 / 待开票</div><div class="stat-value">'+invRows.length+'<span class="stat-unit">/ '+noInv+' 笔</span></div><div class="stat-foot">开票金额见下方明细</div></div></div>';
 
   /* 双金额 + 汇率 + 汇兑损益 */
-  h+='<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>原币 / 宽扎双金额与汇兑损益</h3>'+
-    '<span class="tiny faint">汇兑损益 = 原币金额 ×（付款即期汇率 − 合同约定汇率）</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
+  h+='<details class="panel note-fold" style="margin-bottom:16px"><summary>原币 / 宽扎双金额与汇兑损益（点击展开）</summary><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
     '<th>项目</th><th>收款方</th><th>币种</th><th class="num">原币金额</th><th class="num">即期汇率</th><th class="num">折合宽扎</th>'+
     '<th class="num">合同汇率</th><th class="num">汇兑损益(Kz)</th><th>付款日</th></tr></thead><tbody>';
   rows.forEach(r=>{
@@ -2824,10 +2962,10 @@ const paidRows=rows.filter(paidRecord).filter(x=>!fxCheck(x)),aoaTotal=paidRows.
       '<td class="num">'+(r.currency==='AOA'?'—':'<span style="color:'+(gl>0?'#dc2626':gl<0?'#16a34a':'#6b7280')+'">'+(gl>0?'+':'')+fmtNum(Math.round(gl))+'</span>')+'</td>'+
       '<td>'+esc(fmtDate(r.payDate))+'</td></tr>';
   });
-  h+='</tbody></table></div>'+(rows.length?'':'<div class="empty">暂无付款记录</div>')+'</div></div>';
+  h+='</tbody></table></div>'+(rows.length?'':'<div class="empty">暂无付款记录</div>')+'</div></details>';
 
   /* 开票情况 */
-  h+='<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>开票情况</h3><span class="tiny faint">开票币种可与付款币种不同，金额按开票币种记录</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
+  h+='<details class="panel note-fold" style="margin-bottom:16px"><summary>开票情况（点击展开）</summary><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
     '<th>项目</th><th>收款方</th><th>开票状态</th><th>开票币种</th><th class="num">开票金额</th><th>开票日期</th><th>发票号</th><th class="num">对应付款(宽扎)</th></tr></thead><tbody>';
   rows.forEach(r=>{
     h+='<tr><td>'+esc(projName(r.projectId))+'</td><td>'+esc(r.payee)+'</td><td>'+tagClass('invoice',r.invoiceStatus||'未开票')+'</td>'+
@@ -2836,10 +2974,10 @@ const paidRows=rows.filter(paidRecord).filter(x=>!fxCheck(x)),aoaTotal=paidRows.
       '<td>'+esc(fmtDate(r.invoiceDate))+'</td><td>'+esc(r.invoiceNo||'—')+'</td>'+
       '<td class="num">Kz '+fmtNum(r.amountAOA||amountAOA(r.amount,r.currency,r.fxRate))+'</td></tr>';
   });
-  h+='</tbody></table></div></div></div>';
+  h+='</tbody></table></div></div></details>';
 
-  h+='<div class="panel"><div class="panel-head"><h3>付款台账（完整字段）</h3>'+
-    '<span class="tiny faint">每行可单独「编辑 / 删除」，修改后统计与供应商应付比对自动同步</span></div><div class="panel-body">'+entityTable('payments',rows)+'</div></div>';
+  h+='<div class="panel"><div class="panel-head"><h3>付款台账</h3>'+
+    '<span class="tiny faint">每行可单独编辑、查看历史或删除；完整字段点「编辑」查看</span></div><div class="panel-body">'+entityTable('payments',rows)+'</div></div>';
   return h;
 }
 
@@ -2951,16 +3089,16 @@ function viewAssets(){
     '<div class="stat" style="--accent:#d97706"><div class="stat-label">累计折旧</div><div class="stat-value">'+fmtMoney(acc)+'<span class="stat-unit">元</span></div></div>'+
     '<div class="stat" style="--accent:#16a34a"><div class="stat-label">资产净值</div><div class="stat-value">'+fmtMoney(ov-acc)+'<span class="stat-unit">元</span></div></div>'+
     '<div class="stat" style="--accent:#0891b2"><div class="stat-label">月折旧额</div><div class="stat-value">'+fmtMoney(monthly)+'<span class="stat-unit">元</span></div></div></div>';
-  h+='<div class="panel"><div class="panel-head"><h3>固定资产卡片</h3><span class="tiny faint">应计折旧按转固日期与折旧期限自动测算</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
-    '<th>卡片号</th><th>资产名称</th><th>来源项目</th><th class="num">原值</th><th>转固日期</th><th class="num">期限(月)</th><th class="num">累计折旧</th><th class="num">应计折旧</th><th class="num">净值</th><th>状态</th><th class="actions">操作</th></tr></thead><tbody>';
+  h+='<div class="panel"><div class="panel-head"><h3>固定资产卡片</h3><span class="tiny faint">核心字段 · 完整折旧与来源项目点「编辑」查看</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
+    '<th>卡片号 / 资产名称</th><th class="num">原值</th><th class="num">累计折旧</th><th class="num">账面净值</th><th>状态</th><th class="actions">操作</th></tr></thead><tbody>';
   rows.forEach(r=>{
     const di=depreciationInfo(r);
-    h+='<tr><td><b>'+esc(r.cardNo)+'</b></td><td>'+esc(r.assetName)+'</td><td>'+esc(namesOf('projects',r.sourceProjectIds))+'</td>'+
-      '<td class="num">'+fmtNum(r.originalValue)+'</td><td>'+esc(fmtDate(r.transferDate))+'</td><td class="num">'+esc(r.depreciationMonths||'—')+'</td>'+
+    h+='<tr><td><b>'+esc(r.cardNo)+'</b><div class="tiny faint">'+esc(r.assetName)+'</div></td>'+
+      '<td class="num">'+fmtNum(r.originalValue)+'</td>'+
       '<td class="num">'+fmtNum(r.accumulatedDepreciation)+'</td>'+
-      '<td class="num">'+(di.should>(Number(r.accumulatedDepreciation)||0)+1?'<span class="tag tag-amber">'+fmtNum(di.should)+'</span>':fmtNum(di.should))+'</td>'+
-      '<td class="num"><b>'+fmtNum(di.net)+'</b></td><td>'+tagClass('asset',r.status)+'</td>'+
-      '<td class="actions"><button onclick="openEntityForm(\'assets\',\''+r.id+'\')">编辑</button><button class="del" onclick="deleteEntity(\'assets\',\''+r.id+'\')">删除</button></td></tr>';
+      '<td class="num"><b>'+fmtNum(di.net)+'</b>'+(di.should>(Number(r.accumulatedDepreciation)||0)+1?'<div class="tiny faint">应计 '+fmtNum(di.should)+'</div>':'')+'</td>'+
+      '<td>'+tagClass('asset',r.status)+'</td>'+
+      '<td class="actions"><button onclick="openEntityForm(\'assets\',\''+r.id+'\')">编辑</button><button onclick="openRecordHistory(\'assets\',\''+r.id+'\')">历史</button><button class="del" onclick="deleteEntity(\'assets\',\''+r.id+'\')">删除</button></td></tr>';
   });
   h+='</tbody></table></div>'+(rows.length?'':'<div class="empty">暂无资产卡片</div>')+'</div></div>';
   return h;
@@ -2985,14 +3123,15 @@ function viewAssetChanges(){
   h+='<div class="panel"><div class="panel-head"><h3>变更台账</h3><span class="tiny faint">新增变更后点击「应用到资产」同步资产卡片</span></div><div class="panel-body">';
   if(!rows.length)h+='<div class="empty">暂无资产变更记录</div>';
   else{
-    h+='<div class="table-wrap"><table class="tbl"><thead><tr><th>变更日期</th><th>卡片号</th><th>类型</th><th class="num">原值(前→后)</th><th class="num">期限(前→后)</th><th class="num">折旧调整</th><th>原因</th><th>同步</th><th class="actions">操作</th></tr></thead><tbody>';
+    h+='<div class="table-wrap"><table class="tbl"><thead><tr><th>变更日期</th><th>卡片号 / 类型</th><th>变更内容</th><th>原因 / 同步</th><th class="actions">操作</th></tr></thead><tbody>';
     rows.forEach(r=>{
-      h+='<tr><td>'+esc(fmtDate(r.changeDate))+'</td><td><b>'+esc(r.cardNo)+'</b></td><td>'+tagClass('change',r.changeType)+'</td>'+
-        '<td class="num">'+(r.beforeValue||'—')+' → '+(r.afterValue||'—')+'</td>'+
-        '<td class="num">'+(r.beforeMonths||'—')+' → '+(r.afterMonths||'—')+'</td>'+
-        '<td class="num">'+(r.deltaDepreciation||'—')+'</td><td>'+esc(r.reason||'—')+'</td>'+
-        '<td>'+(r.applied?'<span class="tag tag-green">已同步</span>':'<button class="btn btn-sm" onclick="applyAssetChange(\''+r.id+'\')">应用到资产</button>')+'</td>'+
-        (r.applied?'<td>已生效 · 只读</td></tr>':'<td class="actions"><button onclick="openEntityForm(\'assetChanges\',\''+r.id+'\')">编辑</button><button class="del" onclick="deleteEntity(\'assetChanges\',\''+r.id+'\')">删除</button></td></tr>');
+      const detail=[];if(r.beforeValue||r.afterValue)detail.push('原值 '+(r.beforeValue||'—')+' → '+(r.afterValue||'—'));
+      if(r.beforeMonths||r.afterMonths)detail.push('期限 '+(r.beforeMonths||'—')+' → '+(r.afterMonths||'—'));
+      if(r.deltaDepreciation)detail.push('折旧调整 '+r.deltaDepreciation);
+      h+='<tr><td>'+esc(fmtDate(r.changeDate))+'</td><td><b>'+esc(r.cardNo)+'</b><div>'+tagClass('change',r.changeType)+'</div></td>'+
+        '<td class="tiny">'+esc(detail.join('；')||'—')+'</td>'+
+        '<td class="tiny">'+esc(r.reason||'—')+'<div>'+(r.applied?'<span class="tag tag-green">已同步</span>':'<button class="btn btn-sm" onclick="applyAssetChange(\''+r.id+'\')">应用到资产</button>')+'</div></td>'+
+        '<td class="actions">'+(r.applied?'<span class="tiny faint">已生效 · 只读</span>':'<button onclick="openEntityForm(\'assetChanges\',\''+r.id+'\')">编辑</button><button class="del" onclick="deleteEntity(\'assetChanges\',\''+r.id+'\')">删除</button>')+' <button onclick="openRecordHistory(\'assetChanges\',\''+r.id+'\')">历史</button></td></tr>';
     });
     h+='</tbody></table></div>';
   }
@@ -3209,7 +3348,7 @@ function viewContracts(){
     '<div class="stat" style="--accent:#7c3aed"><div class="stat-label">原币金额分币种</div><div class="stat-value" style="font-size:14px;line-height:1.7">'+esc(curDetail)+'</div></div>'+
     '<div class="stat" style="--accent:#2563eb"><div class="stat-label">合同份数</div><div class="stat-value">'+rows.length+'<span class="stat-unit">份</span></div></div>'+
     '<div class="stat" style="--accent:#16a34a"><div class="stat-label">履行中</div><div class="stat-value">'+rows.filter(r=>r.status==='履行中').length+'<span class="stat-unit">份</span></div></div></div>';
-  h+='<div class="panel"><div class="panel-head"><h3>合同金额币种对照</h3><span class="tiny faint">含税金额按税率折算不含税；合同汇率 = 1 单位原币折合宽扎数</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
+  h+='<details class="panel note-fold"><summary>合同金额币种对照（含税/不含税折算，点击展开）</summary><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
     '<th>合同名称</th><th>项目</th><th>币种</th><th>口径</th><th class="num">原币金额</th><th class="num">税率</th><th class="num">不含税(原币)</th><th class="num">不含税折宽扎</th><th>状态</th></tr></thead><tbody>';
   rows.forEach(r=>{
     const net=Number(r.amountNet)||netOf(r.amount,r.taxMode,r.taxRate);
@@ -3221,8 +3360,8 @@ function viewContracts(){
       '<td class="num">'+esc(curSymbol(r.currency))+' '+fmtNum(net)+'</td>'+
       '<td class="num"><b>Kz '+fmtNum(netAoa)+'</b></td><td>'+tagClass('contract',r.status)+'</td></tr>';
   });
-  h+='</tbody></table></div></div></div><div style="height:16px"></div>';
-  h+='<div class="panel"><div class="panel-head"><h3>合同清单（完整字段）</h3></div><div class="panel-body">'+entityTable('contracts',rows)+'</div></div>';
+  h+='</tbody></table></div></div></details><div style="height:16px"></div>';
+  h+='<div class="panel"><div class="panel-head"><h3>合同清单</h3><span class="tiny faint">核心字段 · 完整字段点「编辑」查看</span></div><div class="panel-body">'+entityTable('contracts',rows)+'</div></div>';
   return h;
 }
 
@@ -3259,18 +3398,15 @@ function viewPayables(){
       (danger.length>4?' 等':'')+'。请核实超付或补录应付确认。</div></div>';
   }
   h+='<div class="panel"><div class="panel-head"><h3>供应商应付 ↔ 付款比对</h3>'+
-    '<span class="tiny faint">差额=应付−付款；付款大于应付或预付长期待核标红</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
-    '<th>供应商</th><th>项目</th><th>合同</th><th>币种</th><th class="num">应付(原币)</th><th class="num">付款(原币)</th><th class="num">差额</th><th>最早付款 / 距今天数</th><th>风险状态</th><th>操作</th></tr></thead><tbody>';
+    '<span class="tiny faint">差额 = 应付 − 付款；付款大于应付或预付长期待核标红</span></div><div class="panel-body"><div class="table-wrap"><table class="tbl"><thead><tr>'+
+    '<th>供应商</th><th>项目 / 合同</th><th>币种</th><th class="num">应付 · 付款 · 差额</th><th>风险状态 / 最早付款</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(r=>{
     const sym=esc(curSymbol(r.currency));
     const op='核对下方明细';
-
-
-    h+='<tr><td><b>'+esc(suppName(r.supplierId))+'</b></td><td>'+esc(projName(r.projectId))+'</td><td>'+esc(r.contract)+'</td><td>'+tagClass('currency',r.currency)+'</td>'+
-      '<td class="num"><b>'+sym+' '+fmtNum(r.payable)+'</b></td><td class="num">'+sym+' '+fmtNum(r.paid)+'</td>'+
-      '<td class="num" style="color:'+(r.diff<0?'#dc2626':r.diff>0?'#b45309':'#16a34a')+'">'+(r.diff>0?'+':'')+sym+' '+fmtNum(r.diff)+'</td>'+
-      '<td>'+(r.firstPayDate?esc(fmtDate(r.firstPayDate))+' <span class="tiny faint">/ '+r.aging+' 天</span>':'—')+'</td>'+
-      '<td>'+riskTag(r.level,r.status)+(r.tip?'<div class="tiny faint">'+esc(r.tip)+'</div>':'')+'</td><td class="actions">'+op+'</td></tr>';
+    h+='<tr><td><b>'+esc(suppName(r.supplierId))+'</b></td><td>'+esc(projName(r.projectId))+'<div class="tiny faint">'+esc(r.contract)+'</div></td><td>'+tagClass('currency',r.currency)+'</td>'+
+      '<td class="num"><b>应付 '+sym+' '+fmtNum(r.payable)+'</b><div class="tiny">付款 '+sym+' '+fmtNum(r.paid)+'</div>'+
+      '<div class="tiny" style="color:'+(r.diff<0?'#dc2626':r.diff>0?'#b45309':'#16a34a')+'">差额 '+(r.diff>0?'+':'')+sym+' '+fmtNum(r.diff)+'</div></td>'+
+      '<td>'+riskTag(r.level,r.status)+(r.tip?'<div class="tiny faint">'+esc(r.tip)+'</div>':'')+(r.firstPayDate?'<div class="tiny faint">最早付款 '+esc(fmtDate(r.firstPayDate))+' / '+r.aging+' 天</div>':'')+'</td><td class="actions">'+op+'</td></tr>';
   });
   h+='</tbody></table></div>'+(rows.length?'':'<div class="empty">暂无应付确认或付款数据</div>')+'</div></div>';
   h+=allocationPanel(rows)
@@ -3487,7 +3623,7 @@ function selectSheet(){
    }
   }
   prepareGrid(imp.grid,imp.line);showImportModal()
- }catch(e){toast(e.message,'err')}
+ }catch(e){if(String($('#modalMask').className||'').includes('show'))importFail(e.message);else toast(e.message,'err')}
 }
 function importSelection(){
  const imp=IMPORT
@@ -3529,8 +3665,31 @@ function importSelection(){
 
 function openImportWizard(target){
  lastInputIssues=''
-  IMPORT={step:1,entKey:target||'projects',headers:[],rows:[],map:{},fileName:'',autoCreate:false,created:{}};
+  IMPORT={step:1,entKey:target||'projects',headers:[],rows:[],map:{},fileName:'',autoCreate:false,created:{},locked:!!target,file:null,fileError:''};
   showImportModal();
+}
+function importFileCardHTML(file,error){
+ if(!file)return '';
+ return '<div class="file-card'+(error?' error':'')+'"><div class="fc-main"><b>'+(error?'⚠ 已选择但读取失败：':'✓ 已选文件：')+esc(file.name)+'</b><small>'+Math.max(1,Math.ceil((file.size||0)/1024))+' KB'+(error?' · '+esc(error):' · 正在读取并识别字段…')+'</small></div></div>';
+}
+function importUIError(msg){
+ const box=$('#impError');if(box)box.textContent=msg||''
+ const card=$('#impFileCard')
+ if(card&&IMPORT.file)card.innerHTML=importFileCardHTML(IMPORT.file,msg)
+}
+function setImportFile(file){
+ if(!file)return
+ cancelRead();IMPORT.file=file;IMPORT.fileError='';IMPORT.fileName=file.name
+ const drop=$('#impDrop');if(drop)drop.classList.add('has-file')
+ const name=$('#impFileName');if(name)name.textContent=file.name
+ importUIError('')
+ parseImportFile()
+}
+function importFail(msg){
+ cancelRead();IMPORT.loading=false;IMPORT.fileError=msg||'读取失败'
+ if(IMPORT.step!==1){IMPORT.step=1}
+ showImportModal()
+ toast(msg||'读取失败','err')
 }
 function importFieldOpts(entKey){
   const ent=ENTITIES[entKey];
@@ -3542,23 +3701,28 @@ function importFieldOpts(entKey){
 }
 function showImportModal(){
   if(IMPORT.step===1){
-    openModal({title:'表格导入 · 第 1 步 / 共 2 步',wide:true,
-      body:'<div class="alert alert-info"><span>ⓘ</span><div>选择要导入的目标台账与本地表格文件（支持 .xlsx / .xls / .csv）。系统自动识别列名并提取字段，币种可按「人民币/美元/欧元/宽扎」或 CNY/USD/EUR/AOA 填写；<b>宽扎(AOA)为本位币</b>，外币金额按汇率自动折算。文件不会上传。<br>选择「项目 + 供应商（一起导入）」可在一份表中同时建立项目档案、供应商档案及两者的关联。</div></div>'+
-        '<label class="field"><span>导入到</span><select id="impEnt">'+Object.keys(ENTITIES).map(k=>'<option value="'+k+'"'+(IMPORT.entKey===k?' selected':'')+'>'+ENTITIES[k].title+'台账</option>').join('')+'</select></label>'+
-        '<div class="dropzone" id="impDrop"><div class="ico">▤</div><b>点击选择或拖入表格文件</b><small id="impFileName">'+esc(IMPORT.file?.name||'尚未选择文件')+'</small></div>'+
-        '<label class="field">或从 Excel 复制含表头的区域，按 Ctrl + V 粘贴（优先使用粘贴内容）<textarea id="impPaste" rows="4">'+esc(IMPORT.paste||'')+'</textarea></label><label class="field">表头行号（留空自动识别）<input type="number" min="1" id="impLine" value="'+esc(IMPORT.line||'')+'"></label>'+
-        '<label class="checkbox-row" style="margin-top:12px"><label><input type="checkbox" disabled id="impAutoCreate"'+(IMPORT.autoCreate?' checked':'')+'> 新项目或供应商须先人工建档</label></label>',
+    const ent=ENTITIES[IMPORT.entKey],locked=!!IMPORT.locked;
+    const targetTitle='导入'+ent.title+'台账';
+    openModal({title:locked?targetTitle:'表格导入 · 第 1 步 / 共 2 步',wide:true,
+      body:'<div class="alert alert-info"><span>ⓘ</span><div>'+(locked?'<b>导入目标已锁定：'+esc(ent.title)+'台账</b>，不会导入到其他台账。':'选择要导入的目标台账与本地表格文件。')+'支持 .xlsx / .xls / .csv；系统自动识别列名，宽扎(AOA)为本位币，外币金额按汇率自动折算。文件不会上传。</div></div>'+
+        (locked?'':'<label class="field"><span>导入到</span><select id="impEnt">'+Object.keys(ENTITIES).map(k=>'<option value="'+k+'"'+(IMPORT.entKey===k?' selected':'')+'>'+ENTITIES[k].title+'台账</option>').join('')+'</select></label>')+
+        '<div class="row" style="flex-wrap:wrap;gap:8px;margin:6px 0"><button type="button" class="btn btn-sm" onclick="downloadEntityTemplate()">下载当前台账模板 .xlsx</button><span class="tiny faint">模板表头与系统字段一致</span></div>'+
+        '<div class="dropzone'+(IMPORT.file?' has-file':'')+'" id="impDrop"><div class="ico">▤</div><b>点击选择或拖入表格文件</b><small id="impFileName">'+esc(IMPORT.file?.name||'尚未选择文件')+'</small></div>'+
+        '<div id="impFileCard">'+importFileCardHTML(IMPORT.file,IMPORT.fileError)+'</div>'+
+        '<pre id="impError" style="white-space:pre-wrap;color:#b91c1c;margin:8px 0;font-size:12px">'+esc(IMPORT.fileError||'')+'</pre>'+
+        '<details class="note-fold"><summary>或粘贴表格文本 / 调整表头行</summary><label class="field">从 Excel 复制含表头的区域，按 Ctrl + V 粘贴（优先使用粘贴内容）<textarea id="impPaste" rows="4">'+esc(IMPORT.paste||'')+'</textarea></label><label class="field">表头行号（留空自动识别）<input type="number" min="1" id="impLine" value="'+esc(IMPORT.line||'')+'"></label></details>'+
+        '<label class="checkbox-row" style="margin-top:8px"><label><input type="checkbox" disabled id="impAutoCreate"'+(IMPORT.autoCreate?' checked':'')+'> 新项目或供应商须先人工建档</label></label>',
       buttons:[{t:'取消',c:'btn',act:'cancel'},{t:'下一步：识别字段',c:'btn btn-primary',onClick:parseImportFile}]});
     $('#impDrop').onclick=()=>$('#impFileInput').click();
     const fi=document.createElement('input');fi.type='file';fi.id='impFileInput';fi.accept='.xlsx,.xls,.csv';fi.style.display='none';
-    fi.onchange=()=>{cancelRead();if(!fi.files[0])return;IMPORT.file=fi.files[0];$('#impFileName').textContent=fi.files[0].name};
+    fi.onchange=()=>{if(!fi.files[0])return;setImportFile(fi.files[0])};
     $('#modalBody').appendChild(fi);
-    $('#impDrop').addEventListener('dragover',e=>{e.preventDefault();$('#impDrop').style.background='#e0e7ff'});
-    $('#impDrop').addEventListener('dragleave',()=>{$('#impDrop').style.background=''});
-    $('#impDrop').addEventListener('drop',e=>{e.preventDefault();$('#impDrop').style.background='';if(e.dataTransfer.files[0]){cancelRead();IMPORT.file=e.dataTransfer.files[0];$('#impFileName').textContent=IMPORT.file.name}});
-    $('#impEnt').onchange=e=>{cancelRead();IMPORT.entKey=e.target.value}
-    for(const id of ['impPaste','impLine','impAutoCreate'])$('#'+id).oninput=cancelRead
-    $('#impAutoCreate').onchange=e=>IMPORT.autoCreate=e.target.checked;
+    $('#impDrop').addEventListener('dragover',e=>{e.preventDefault();$('#impDrop').classList.add('dragging')});
+    $('#impDrop').addEventListener('dragleave',()=>{$('#impDrop').classList.remove('dragging')});
+    $('#impDrop').addEventListener('drop',e=>{e.preventDefault();$('#impDrop').classList.remove('dragging');if(e.dataTransfer.files[0])setImportFile(e.dataTransfer.files[0])});
+    const sel=$('#impEnt');if(sel)sel.onchange=e=>{cancelRead();IMPORT.entKey=e.target.value}
+    for(const id of ['impPaste','impLine','impAutoCreate']){const el=$('#'+id);if(el)el.oninput=cancelRead}
+    const ac=$('#impAutoCreate');if(ac)ac.onchange=e=>IMPORT.autoCreate=e.target.checked;
   }else{
     const ent=ENTITIES[IMPORT.entKey];
     const pairMode=IMPORT.entKey==='projectSupplierPair';
@@ -3581,7 +3745,7 @@ function showImportModal(){
     body+='</tbody></table></div>';
     body+='<div class="map-preview"><table><thead><tr>'+IMPORT.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
       IMPORT.rows.slice(0,5).map(r=>'<tr>'+IMPORT.headers.map((h,i)=>'<td>'+esc(String(r[i]==null?'':r[i]).slice(0,24))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-    openModal({title:'表格导入 · 第 2 步 / 共 2 步',wide:true,body,
+    openModal({title:(IMPORT.locked?('导入'+ent.title+'台账 · '):'表格导入 · ')+'第 2 步 / 共 2 步',wide:true,body,
       buttons:[{t:'上一步',c:'btn',onClick:()=>{IMPORT.step=1;showImportModal()}},{t:'核对并导入',c:'btn btn-primary',onClick:commitImport}]});
     function updateLabels(){
      for(const s of $$('select[data-idx]')){
@@ -3599,6 +3763,7 @@ function showImportModal(){
       updateLabels()
     });
   }
+
 }
 // SheetJS CE 0.20.3, local only. Isolate parsing from the renderer.
 function readEngineering(bytes,name){
@@ -3688,14 +3853,17 @@ function isolatedRead(buffer,name,signal){
 }
 function parseImportFile(){
   if(activeReader)return
-  IMPORT.entKey=$('#impEnt').value;IMPORT.autoCreate=$('#impAutoCreate').checked;
-  IMPORT.paste=$('#impPaste').value;IMPORT.line=$('#impLine').value
-  if(IMPORT.paste.trim()){
-   try{IMPORT.wb=null;IMPORT.blocked=false;IMPORT.grid=pasteGrid(IMPORT.paste);IMPORT.fileName='Excel 粘贴';selectSheet()}catch(e){toast(e.message,'err')}
+  const entSel=$('#impEnt');if(entSel)IMPORT.entKey=entSel.value
+  const acSel=$('#impAutoCreate');if(acSel)IMPORT.autoCreate=acSel.checked
+  const pasteEl=$('#impPaste'),lineEl=$('#impLine')
+  if(pasteEl)IMPORT.paste=pasteEl.value
+  if(lineEl)IMPORT.line=lineEl.value
+  if((IMPORT.paste||'').trim()){
+   try{IMPORT.wb=null;IMPORT.blocked=false;IMPORT.grid=pasteGrid(IMPORT.paste);IMPORT.fileName='Excel 粘贴';IMPORT.fileError='';selectSheet()}catch(e){if($('#modalBody'))importFail(e.message);else toast(e.message,'err')}
    return
   }
   if(!IMPORT.file){toast('请先选择表格文件','err');return}
-  if(IMPORT.file.size>32*1048576)return toast('文件超过 32 MB，请拆分','err')
+  if(IMPORT.file.size>32*1048576){IMPORT.fileError='文件超过 32 MB，请拆分';importUIError(IMPORT.fileError);return toast(IMPORT.fileError,'err')}
   const imp=IMPORT,file=imp.file,reader=new FileReader()
   const task=activeReader={reader,imp,controller:new AbortController(),entKey:imp.entKey}
   const current=()=>activeReader===task&&IMPORT===imp&&imp.file===file&&imp.entKey===task.entKey
@@ -3707,10 +3875,10 @@ function parseImportFile(){
       const wb=await isolatedRead(reader.result,file.name,task.controller.signal)
       if(!current())return
       finish()
-      IMPORT.wb=wb;IMPORT.sheet=0;IMPORT.fileName=IMPORT.file.name
+      IMPORT.wb=wb;IMPORT.sheet=0;IMPORT.fileName=IMPORT.file.name;IMPORT.fileError=''
       if(wb.SheetNames.length===1)selectSheet()
-      else openModal({title:'选择工作表',body:'<select id="impSheet">'+wb.SheetNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('')+'</select>',onConfirm:()=>{IMPORT.sheet=Number($('#impSheet').value);selectSheet()}})
-    }catch(e){if(!task.controller.signal.aborted)toast('解析失败：'+e.message,'err')}finally{finish()}
+      else openModal({title:'选择工作表',body:'<select id="impSheet">'+wb.SheetNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('')+'</select>',buttons:[{t:'返回上一步',c:'btn',onClick:()=>{IMPORT.step=1;showImportModal()}},{t:'下一步：识别字段',c:'btn btn-primary',onClick:()=>{IMPORT.sheet=Number($('#impSheet').value);selectSheet()}}]})
+    }catch(e){if(!task.controller.signal.aborted)importFail('解析失败：'+e.message)}finally{finish()}
   };
   reader.onerror=()=>{if(current())toast('文件读取失败','err');finish()}
   try{reader.readAsArrayBuffer(file)}catch(e){reader.onerror()}
@@ -4058,10 +4226,15 @@ function auditCSV(){
 function viewData(){
   const counts=Object.keys(ENTITIES).filter(k=>!ENTITIES[k].importOnly).map(k=>({k,n:DB[k].length,t:ENTITIES[k].title}));
   const size=new Blob([JSON.stringify(DB)]).size;
-  let h='<div class="page-head"><div><h1 class="page-title">数据与导入</h1><p class="page-desc">工程模块；支持备份、恢复与表格导入</p></div></div>';
-  h+='<div class="dash-grid"><div class="panel col-6"><div class="panel-head"><h3>本地数据存储</h3><button class="btn" onclick="auditCSV()">导出历史复核清单</button><span class="tag tag-green">安全 · 离线</span></div><div class="panel-body">'+
-    '<div class="alert alert-info">历史复核清单检查全部工程，不受项目筛选影响，不会修改数据。工程数据随工作台保存。这里的 JSON 只含工程模块，全量备份请到「数据备份」。</div>'+
-
+  let h='<div class="page-head"><div><h1 class="page-title">工程数据与导入</h1></div><div class="page-tools"><button class="btn" onclick="exportAllTemplates()">导出全部模板</button><button class="btn" onclick="auditCSV()">导出历史复核清单</button></div></div>';
+  h+='<div class="dash-grid"><div class="panel col-6"><div class="panel-head"><h3>工程台账导入</h3><span class="tag tag-green">本地离线</span></div><div class="panel-body">'+
+    '<p class="muted">点击台账「导入」，弹窗会自动锁定该台账，避免导错表；模板可现场下载。个人凭证与双表请到「统一表格导入」。</p>'+
+    '<div class="doc-grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">'+counts.map(c=>
+      '<div class="doc-card" style="padding:10px"><div class="dc-title">'+esc(c.t)+'</div><div class="stat-value" style="font-size:20px;margin-top:5px">'+c.n+'</div>'+
+      '<div class="dc-foot"><button class="btn btn-sm" onclick="openImportWizard(\''+c.k+'\')">导入</button><button class="btn btn-sm" onclick="exportCurrentCSV(\''+c.k+'\')">导出</button></div></div>').join('')+'</div>'+
+    '<details class="note-fold" style="margin-top:12px"><summary>导入口径说明（点击展开）</summary><div class="alert alert-ok"><span>⇪</span><div>金额表请明确填币种和外币正汇率；付款请填准确状态，进度请填月份、金额口径和账面币种。异常整批退回；疑似重复须复核。普通导入须先建立关联档案。</div></div></details>'+
+    '</div></div>';
+  h+='<div class="panel col-6"><div class="panel-head"><h3>备份与数据</h3><span class="tiny faint">工程 JSON 只含工程模块</span></div><div class="panel-body">'+
     '<div class="kv"><span>数据体积</span><b>'+(size<1048576?(size/1024).toFixed(1)+' KB':(size/1048576).toFixed(2)+' MB')+'</b></div>'+
     '<div class="kv"><span>最后更新</span><b>'+esc(new Date(DB.updatedAt||Date.now()).toLocaleString('zh-CN'))+'</b></div>'+
     '<div class="divider"></div><div style="display:flex;gap:8px;flex-wrap:wrap">'+
@@ -4070,17 +4243,11 @@ function viewData(){
     '<input type="file" id="appendFile" accept=".json" style="display:none" onchange="appendBusinessFile(this)">'+
     '<button class="btn" onclick="$(\'#restoreFile\').click()">从备份恢复</button>'+
     '<input type="file" id="restoreFile" accept=".json" style="display:none" onchange="restoreBackup(this)">'+
-    '<button class="btn" onclick="exportInputIssues()">导出错误明细</button><pre id="jsonIssues" style="white-space:pre-wrap;max-height:160px;overflow:auto"></pre>'+
-    '<button class="btn btn-danger" onclick="clearAllData()">清空工程数据</button>'+
-    '<button class="btn" onclick="resetDemo()">重置为示例数据</button></div></div></div>';
-  h+='<div class="panel col-6"><div class="panel-head"><h3>表格导入 · 自动提取</h3></div><div class="panel-body">'+
-    '<div class="alert alert-ok"><span>⇪</span><div>金额表请明确填币种和外币正汇率；付款请填准确状态，进度请填月份、金额口径和账面币种。异常整批退回；疑似重复须复核。导入 Excel / CSV 后，系统按列名智能匹配字段，普通导入须先建立关联档案，并支持批量抽取金额、日期、进度等数值。</div></div>'+
-    '<div class="doc-grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">'+counts.map(c=>
-      '<div class="doc-card" style="padding:10px"><div class="dc-title">'+esc(c.t)+'</div><div class="stat-value" style="font-size:20px;margin-top:5px">'+c.n+'</div>'+
-      '<div class="dc-foot"><button class="btn btn-sm" onclick="openImportWizard(\''+c.k+'\')">导入</button><button class="btn btn-sm" onclick="exportCurrentCSV(\''+c.k+'\')">导出</button></div></div>').join('')+'</div>'+
-    '<button class="btn btn-primary" style="margin-top:14px;width:100%" onclick="openImportWizard()">＋ 开始导入表格</button></div></div>'+
-    '<div class="panel col-6"><div class="panel-head"><h3>财务对账与记录历史</h3><button class="btn" onclick="runReconcile()">执行财务对账</button></div><div class="panel-body">'+
-    '<div class="alert alert-info">财务对账独立检查七项勾稽关系，不修改数据。单条历史恢复会先创建备份，校验通过后写入并保留审计日志。</div>'+
+    '<button class="btn" onclick="exportInputIssues()">导出错误明细</button></div><pre id="jsonIssues" style="white-space:pre-wrap;max-height:160px;overflow:auto"></pre>'+
+    '<details class="danger-zone"><summary>危险操作 · 清空或重置工程数据</summary><p class="muted">清空与重置不可撤销，请先导出备份。历史复核清单不会修改数据。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger" onclick="clearAllData()">清空工程数据</button><button class="btn" onclick="resetDemo()">重置为示例数据</button></div></details>'+
+    '</div></div>';
+  h+='<div class="panel col-6"><div class="panel-head"><h3>财务对账与记录历史</h3><button class="btn" onclick="runReconcile()">执行财务对账</button></div><div class="panel-body">'+
+    '<p class="muted">七项勾稽独立检查，不修改数据。也可在任意业务表每行点「历史」直接查看差异并恢复。</p>'+
     '<pre id="reconcileOut" style="white-space:pre-wrap;max-height:160px;overflow:auto;font-size:12px"></pre>'+
     '<div class="divider"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
     '<select id="historyEntity" class="input" style="width:auto">'+[['projects','项目'],['suppliers','供应商'],['projectSuppliers','项目供应商'],['contracts','合同'],['documents','工程资料'],['progress','进度'],['payments','付款'],['payables','应付'],['cip','在建工程'],['transfers','转固'],['assets','资产'],['assetChanges','资产变更']].map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select>'+
@@ -4226,7 +4393,7 @@ if(v&&v!==CURRENT_VIEW){Object.assign(FILTER,{month:'',status:'',category:'',cur
   if(FILTER.project&&!DB.projects.some(p=>p.id===FILTER.project))FILTER.project='';
   gf.value=FILTER.project;
   const held=['payments','contracts','cip'].flatMap(k=>DB[k].filter(r=>fxCheck(r)))
-  $('#content').innerHTML=(held.length?'<p style="color:#b42318">全库有 '+held.length+' 条折算异常，请核对付款、合同和在建工程明细。异常折算不计入首页宽扎汇总，原始明细保留。</p>':'')+VIEW_FN[CURRENT_VIEW]();
+  $('#content').innerHTML=groupTabs(CURRENT_VIEW)+(held.length?'<p style="color:#b42318">全库有 '+held.length+' 条折算异常，请核对付款、合同和在建工程明细。异常折算不计入首页宽扎汇总，原始明细保留。</p>':'')+VIEW_FN[CURRENT_VIEW]();
   $('#content').scrollTop=0;
 }
 function refreshAll(){renderView();updateStorageInfo()}
@@ -4344,6 +4511,7 @@ addEventListener('message',ev=>{
   renderView();updateStorageInfo();parent.postMessage({action:'ready',info:window.api.info()},'*')
   return
  }
+ if(m.action==='exportAllTemplates'){exportAllTemplates();return}
  if(m.action==='recordHistoryResult'){renderRecordHistory(m);return}
  if(m.action==='reconcileResult'){renderReconcile(m.value);return}
  if(m.action==='recordHistoryError'||m.action==='reconcileError'){

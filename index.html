@@ -283,6 +283,7 @@ nav.row,.file14,.flow14,.periodbar{flex-wrap:wrap}
 .dueList .push{white-space:nowrap}
 .deadlineStrip{margin-top:14px;padding:12px 16px;background:#efedff;border-radius:12px}
 .deadlineStrip small{color:#574593}
+
 </style>
 <style>
 #side{background:#101d32;color:#e1e9f6;padding:16px 10px;overflow:auto;gap:2px;scrollbar-width:thin;scrollbar-color:#44536b transparent}
@@ -296,6 +297,89 @@ nav.row,.file14,.flow14,.periodbar{flex-wrap:wrap}
 @scope (#fh){h1{font-size:24px;margin:0}h3{margin:0;font-size:16px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:20px 0}article,.metric{background:white;border:1px solid #e2e8f1;border-radius:12px;box-shadow:0 3px 9px #18315904;padding:18px;text-align:left;min-width:0}.metric{border-top:3px solid var(--c)}strong{display:block;font-size:28px;margin:5px 0}.split{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}.entry{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid #edf1f6;flex-wrap:wrap}.entry div{flex:1;min-width:150px;overflow-wrap:anywhere}.entry small{display:block}.entry button,.link{color:#275fd2;font-size:13px}.entry:last-child{border:0}.flag{font-size:12px;color:#b35517;background:#fff4e4;padding:4px 8px;border-radius:6px}.meter{height:9px;border-radius:5px;background:#edf3fa;overflow:hidden;margin:9px 0 18px}.meter div{height:100%;border-radius:5px}.line+h3{margin-top:20px}hr{border:0;border-top:1px solid #ebeff6;margin:20px 0}.muted{font-size:12px;color:#657995}article{margin-top:16px} [hidden]{display:none!important}@media(max-width:1100px){.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}aside{width:188px}}}
 #fh>article{margin-top:16px}#fh .entry button{padding:7px 9px}
 @media(max-width:850px){#side{height:55px;padding:5px}#side small,#side .brand{display:none}#engineering iframe{height:calc(100vh - 127px)}}
-</style><aside id=side></aside><main><header><span class=crumb id=crumb></span><small class=push id=stamp></small><small id=saved></small><button id=mode data-ui-click="switchMode()"></button><i style="border-radius:50%">我</i></header><article id=app></article><div id="fh" hidden></div><div id="engineering"></div></main><dialog id=pop></dialog>
+/* Beta 10: blue-white unified theme + light sidebar */
+:root{--blue:#2563eb;--blue-d:#1d4ed8;--blue-l:#eff6ff;--line:#e2e8f0;--bg:#f4f6f9}
+body{background:var(--bg);color:#0f172a}
+aside{background:#fff;border-right:1px solid var(--line)}
+#side{background:#fff;color:#334155;padding:16px 10px;border-right:1px solid var(--line)}
+#side .brand{color:#0f172a;font-size:17px;margin:0 0 8px 6px}
+#side small{color:#94a3b8;padding:12px 10px 4px;margin:0}
+#side button{color:#475569;min-height:38px;padding:8px 12px;border-radius:9px}
+#side button:hover{background:#f1f5f9;color:#0f172a}
+#side button.on{background:#eff6ff;color:#1d4ed8;box-shadow:inset 3px 0 0 #2563eb;font-weight:600}
+#side .version{color:#94a3b8}
+header{background:#fff;border-bottom:1px solid var(--line)}
+button.primary,#logo{background:#2563eb;color:#fff}
+button.primary:hover{background:#1d4ed8;color:#fff}
+#logo{background:linear-gradient(145deg,#3b82f6,#1d4ed8)}
+button:hover{background:#f8fafc}
+tr:hover{background:#f8fafc}
+button.on,button.on:hover{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.on{color:#1d4ed8}
+aside button.on{background:#eff6ff;color:#1d4ed8}
+aside button:hover{background:#f1f5f9;color:#0f172a}
+.person-link,.actions button:first-child,.quick,.task-title:hover,.filter-notice,.home15 .pins15 button,.workload .flat,h3+.flat{color:#1d4ed8}
+.shortcut{background:#f8fafc;color:#475569}
+.shortcut svg{color:#2563eb}
+.shortcut:hover{background:#eff6ff}
+.focus button:hover,.focus button.on{border-color:#93c5fd}
+.focus button.on{background:#eff6ff}
+.ledger-switch .on,.ledger-switch .on:hover{background:#2563eb;border-color:#2563eb;color:#fff}
+.ledger-switch .on small{color:#dbeafe}
+.strip button:hover,.strip .on,.strip .on:hover{color:#1d4ed8;border-color:#2563eb}
+.project-summary{background:linear-gradient(110deg,#1e3a8a,#2563eb)}
+.project-summary p,.project-summary .meta{color:#dbeafe}
+.metrics14>div:first-child{background:linear-gradient(120deg,#1d4ed8,#3b82f6)}
+.metrics14>div:first-child small{color:#dbeafe}
+.callout{background:#eff6ff;color:#1e40af}
+.file-zone{background:#f8fbff;border-color:#93c5fd}
+.file-zone.dragging,.file-zone.has-file,.file-drop.dragging,.file-drop.has-file{background:#eff6ff;border-color:#2563eb}
+.preset:hover{border-color:#93c5fd}
+.progress-row progress::-webkit-progress-value,progress::-webkit-progress-value{background:#2563eb}
+input[type=checkbox]{accent-color:#2563eb}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #93c5fd80;outline-offset:1px}
+input:focus,select:focus,textarea:focus{outline:2px solid #2563eb;outline-offset:1px}
+a,summary{color:#1d4ed8}
+.day-label{background:#eff6ff;color:#1e40af}
+.inbox .range button.chosen,.inbox .range button:hover{background:#eff6ff;color:#1d4ed8}
+.super-task .quick{background:#f8fbff;border-color:#bfdbfe}
+.super-task>button:hover{background:#2563eb}
+.manager-tiles button.on,.manager-tiles button:hover{background:#eff6ff;border-color:#93c5fd}
+.home15>.homecheck{background:linear-gradient(107deg,#eff6ff,#fff);border-color:#bfdbfe}
+.deadlineStrip{background:#eff6ff}
+.deadlineStrip small{color:#475569}
+td{font-variant-numeric:tabular-nums}
+.ver{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px;font-weight:600;white-space:nowrap}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 16px;border-bottom:1px solid var(--line)}
+.tabs button{border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;background:transparent;color:#64748b;padding:10px 15px;margin-bottom:-1px}
+.tabs button.on,.tabs button:hover{background:#fff;color:#1d4ed8;border-color:var(--line);font-weight:600}
+.tabs button.on{box-shadow:inset 0 3px 0 #2563eb}
+.wizard{background:linear-gradient(120deg,#eff6ff,#fff);border:1px solid #dbeafe;border-radius:14px;padding:18px 20px;margin:0 0 16px;text-align:left}
+.wizard-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.wizard-head h3{margin:0}
+.wizard-head small{margin-left:auto}
+.wizard-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.wizard-step{border:1px solid var(--line);background:#fff;border-radius:11px;padding:12px;display:grid;gap:6px;justify-items:start;text-align:left;white-space:normal;min-width:0;color:#334155}
+.wizard-step b{font-size:14px}
+.wizard-step small{line-height:1.55;color:#64748b}
+.wizard-step .wstep-no{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#e2e8f0;color:#475569;font-size:12px;font-weight:700}
+.wizard-step.done{border-color:#bbf7d0;background:#f0fdf4}
+.wizard-step.done .wstep-no{background:#16a34a;color:#fff}
+.wizard-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.demo-banner{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:14px}
+.self-test-ok{color:#15803d;font-weight:600}
+.self-test-warn{color:#b45309;font-weight:600}
+.file-card{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:12px;margin-top:10px;flex-wrap:wrap}
+.file-card.error{border-color:#fecaca;background:#fef2f2}
+.file-card .fc-main{flex:1;min-width:160px;overflow-wrap:anywhere}
+.file-card b{display:block;font-size:15px}
+.file-card small{display:block;margin-top:3px;color:#64748b}
+.file-card.error small{color:#b91c1c}
+.file-drop{display:block;width:100%;text-align:center;padding:16px;border:1.5px dashed #93c5fd;border-radius:12px;background:#f8fbff;cursor:pointer;color:#1e40af;margin-top:10px}
+.file-drop.dragging{border-color:#2563eb;background:#eff6ff}
+.file-drop small{display:block;color:#64748b;margin-top:4px}
+@media(max-width:900px){.wizard-steps{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.wizard-steps{grid-template-columns:1fr}}
+</style><aside id=side></aside><main><header><span class=crumb id=crumb></span><span class=ver title="当前版本">v2.0.0-beta.10</span><small class=push id=stamp></small><small id=saved></small><button id=mode data-ui-click="switchMode()"></button><i style="border-radius:50%">我</i></header><article id=app></article><div id="fh" hidden></div><div id="engineering"></div></main><dialog id=pop></dialog>
 <dialog id=deadlineDialog aria-labelledby=deadlineHeading></dialog><dialog id=alert15 aria-labelledby=remTitle></dialog><dialog id=memberDialog aria-labelledby=memberHeading></dialog>
 <script src="vendor/sax.js"></script><script src="workbook.js"></script><script src="aoa.js"></script><script src="input.js"></script><script src="app.js"></script><script src="fusion.js"></script><script src="ui-events.js"></script></html>

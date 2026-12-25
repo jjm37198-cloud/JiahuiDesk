@@ -107,7 +107,7 @@ function fieldDiff(a,b){
  return out
 }
 class Store{
- constructor(root,version='2.0.0-beta.9'){
+ constructor(root,version='2.0.0-beta.10'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)

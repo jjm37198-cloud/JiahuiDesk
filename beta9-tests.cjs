@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const F=require('./finance.js'),I=require('./input.js'),Store=require('./store.cjs'),gate=require('./gate.cjs'),Rules=require('./rules.cjs'),Baseline=require('./baseline.cjs')
 const k='deskV1',pkg=require('./package.json'),html=fs.readFileSync('engineering.html','utf8')
 // 同步与打包约束
-assert.equal(pkg.version,'2.0.0-beta.9')
+assert.equal(pkg.version,'2.0.0-beta.10')
 assert(pkg.scripts.test.includes('beta9-tests.cjs'))
 for(const field of ['files','asarUnpack'])for(const file of ['rules.cjs','baseline.cjs'])assert(pkg.build[field].includes(file),field+' '+file)
 assert(html.includes(fs.readFileSync('finance.js','utf8')),'finance.js 嵌入不一致')

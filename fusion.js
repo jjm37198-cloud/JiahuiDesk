@@ -2,15 +2,47 @@
 const home=$('fh'),box=$('engineering'),side=$('side')
 const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人工作':{0:'工作事项总览',1:'日常工作',2:'SAP 与项目协作',3:'团队管理'},'工程管理':{dashboard:'工程总览',projects:'项目档案',documents:'工程资料',progress:'进度监控',payments:'付款管理'},'财务核算':{ap:'应付账款分析',payables:'供应商应付比对',cip:'在建工程构成',transfer:'转固管理',assets:'固定资产',assetChanges:'资产变更记录'},'基础资料':{suppliers:'供应商',projectSuppliers:'项目供应商匹配',contracts:'合同台账'},'数据管理':{center:'数据中心',ao:'安哥拉双表核对',7:'工作与财务导入',data:'工程数据与导入'},'工作助手':{9:'月度检查',10:'固定资料库',6:'周期工作',8:'工作月报',4:'工作复盘',5:'数据备份',audit:'操作日志'}}
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
+Object.assign(names,{today:'日常工作待办',monthly:'月度检查与月报',vault:'固定资料库',import:'统一表格导入',backup:'数据备份与日志'})
+const VERSION='2.0.0-beta.10'
+const navItems=[
+ {k:'home',l:'工作台首页',g:'开始',i:0},{k:'risk',l:'异常与对账中心',g:'开始',i:1},
+ {k:'projects',l:'项目与供应商',g:'业务台账',i:2},{k:'contracts',l:'合同台账',g:'业务台账',i:3},
+ {k:'progress',l:'进度与工程资料',g:'业务台账',i:4},{k:'payments',l:'应付与付款核销',g:'业务台账',i:3},
+ {k:'assets',l:'在建工程与资产',g:'业务台账',i:5},
+ {k:'today',l:'日常工作待办',g:'个人与工具',i:0},{k:'monthly',l:'月度检查与月报',g:'个人与工具',i:2},
+ {k:'vault',l:'固定资料库',g:'个人与工具',i:4},{k:'import',l:'统一表格导入',g:'个人与工具',i:5},
+ {k:'backup',l:'数据备份与日志',g:'个人与工具',i:2}
+]
+function navOf(k){
+ k=String(k)
+ if(k==='risk')return 'risk'
+ if(['projects','suppliers','projectSuppliers'].includes(k))return 'projects'
+ if(k==='contracts')return 'contracts'
+ if(['progress','documents'].includes(k))return 'progress'
+ if(['payments','payables','ap'].includes(k))return 'payments'
+ if(['cip','transfer','assets','assetChanges'].includes(k))return 'assets'
+ if(['0','1','2','3','4','6','today'].includes(k))return 'today'
+ if(['8','9','monthly'].includes(k))return 'monthly'
+ if(k==='10')return 'vault'
+ if(['center','ao','7','data','import'].includes(k))return 'import'
+ if(['5','audit','backup'].includes(k))return 'backup'
+ return k==='home'?'home':'home'
+}
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
-let j=0
-side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+Object.entries(groups).map(([g,v])=>'<small>'+g+'</small>'+Object.keys(v).filter(k=>!['ao','7','data'].includes(k)).map(k=>'<button id="n'+k+'" data-ui-click="jump(\''+k+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="'+icons[j++%6]+'"/></svg>'+names[k]+'</button>').join('')).join('')+'<small>融合试用版 2.0.0 β9</small>'
+let riskTab='issues',lastWizardStep=0
+let lastGroup=''
+side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+navItems.map(n=>{
+ const head=n.g!==lastGroup?'<small>'+n.g+'</small>':'';lastGroup=n.g
+ return head+'<button id="n'+n.k+'" title="'+n.l+'" data-ui-click="jump(\''+n.k+'\')">'+icon(n.i)+n.l+'</button>'
+}).join('')+'<div class="version"><small>融合试用版 v'+VERSION+'</small><small>旧入口请从桌面删除</small></div>'
 function mark(k){
  active=String(k)
- side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+(['ao','7','data'].includes(active)?'center':active)))
- $('crumb').textContent=(demo?'示例库':'融合试用库')+' / '+names[k]
+ const nav=navOf(active)
+ side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+nav))
+ $('crumb').textContent=(demo?'示例库':'融合试用库')+' / '+(names[k]||'')
  $('mode').textContent=demo?'返回个人库':'查看示例'
 }
+window.fusionActiveKey=()=>active
 function show(k){
  const work=/^\d+$/.test(k)||k==='ao'
  $('app').hidden=!work
@@ -20,6 +52,7 @@ function show(k){
  mark(k)
 }
 window.fusionPersonal=i=>{show(i===7&&aoOpen?'ao':i);queueMicrotask(()=>mark(active))}
+window.fusionRiskTab=t=>{riskTab=t==='recon'?'recon':'issues';if(typeof summary==='function')summary('risk')}
 function dataCenter(){
  let problem=''
  try{problem=desk('inspection',key())}catch(e){problem='检查未完成 · '+e.message}
@@ -30,12 +63,18 @@ function dataCenter(){
  card('ao','安哥拉双表核对','同一截止月份的年初累计余额表与明细账。差异可导出，修正后重新提交。')+'</div>'+
  '<div class=split>'+card('data','工程台账导入','先建项目和供应商，再录合同、进度、应付与付款。')+
  card('5','备份与恢复','恢复会替换个人库，请先预览、核对变动并填写原因。')+'</div>'+
- '<article><h3>手工录入</h3>'+['1','contracts','payments','payables','progress'].map(id=>button(names[id],"jump('"+id+"')")).join(' ')+'</article>'
+ '<article><h3>批量表格导入</h3><p>所有台账统一从对应业务页右上角「导入 Excel / 粘贴」进入；也可以先到统一导入页选择目标台账。系统会锁定当前台账，避免导错表。</p><div class=row>'+button('统一表格导入',"jump('import')",'primary')+button('工程数据与导入',"jump('data')")+button('导出工程测试模板包',"exportTestTemplates()")+'</div></article>'
 }
 function jump(k,pid,record){
  if(k==='home')queue='全部'
+ if(k==='risk')riskTab='issues'
  k=String(k)
  if(!Object.hasOwn(names,k))return
+ if(k==='today')return jump('1')
+ if(k==='monthly')return jump('9')
+ if(k==='vault')return jump('10')
+ if(k==='import')return jump('7')
+ if(k==='backup')return jump('5')
  pending=null
  if(k==='center'){show(k);dataCenter()}
  else if(k==='7'){aoReset(false);go(7)}
@@ -109,6 +148,12 @@ addEventListener('message',event=>{
   try{event.source.postMessage({action:'reconcileResult',requestId:m.requestId,value:desk('reconcile')},'*')}
   catch(err){event.source.postMessage({action:'reconcileError',requestId:m.requestId,error:err.message},'*')}
   return
+ }else if(m.action==='open'){
+  if(Object.hasOwn(names,m.key))jump(m.key)
+  return
+ }else if(m.action==='exportAllTemplates'){
+  if(frame?.contentWindow)frame.contentWindow.postMessage({action:'exportAllTemplates'},'*')
+  return
  }else if(m.action==='restoreRecord'){
   try{
    desk('restoreRecord',m.entity,{id:m.id,seq:m.seq,which:m.which,reason:m.reason})
@@ -135,7 +180,7 @@ function logPage(action){
  if(action==='next'&&auditRows.length>50)pages.push(auditRows[49].seq)
  if(action==='prev'&&pages.length>1)pages.pop()
  auditRows=desk('history',key(),{q:query,before:pages.at(-1)})||[]
- home.innerHTML=`<h1>操作日志</h1><p class="muted">按本机账户记录保存成功的业务变更。点击记录查看前后值，同一事务代表一次保存。日志从本版开始，恢复备份保留本机历史。草稿、查询和附件正文不入日志，导入明细按批次记录。完整 JSON 备份包含个人库日志和本版起变更或删除的批次明细，迁入历史保留原事务号，标记来源。</p>
+ home.innerHTML=`<div class=line><b><h1>操作日志</h1></b><button data-ui-click="jump('backup')">返回备份与日志</button></div><p class="muted">按本机账户记录保存成功的业务变更。点击记录查看前后值，同一事务代表一次保存。日志从本版开始，恢复备份保留本机历史。草稿、查询和附件正文不入日志，导入明细按批次记录。完整 JSON 备份包含个人库日志和本版起变更或删除的批次明细，迁入历史保留原事务号，标记来源。</p>
  <article><div class="line"><input style="flex:1" id="auditQuery" maxlength="150" placeholder="搜索单号、金额、模块、记录编号或事务" value="${esc(query)}"><button data-ui-click="logPage('search')">查询</button><button data-ui-click="exportAudit()">导出筛选日志</button></div>
  ${auditRows.slice(0,50).map((r,i)=>{
  const v=JSON.parse(r.current||r.prior)||{}
@@ -339,12 +384,20 @@ function apView(){
 
 function summary(k){
  if(k==='ap')return apView()
+ if(k==='risk'&&riskTab==='recon'){
+  let rec=null;try{rec=desk('reconcile')}catch(e){}
+  const line=rec?('规则通过 '+rec.summary.passedRules+' / '+rec.summary.totalRules+'，错误 '+rec.summary.failedCount+' 项，提示 '+rec.summary.warningCount+' 项 · '+new Date(rec.checkedAt).toLocaleString('zh-CN')+'\n'+((rec.discrepancies||[]).slice(0,30).map(x=>'['+(x.severity==='error'?'错误':'提示')+'] '+x.rule+' · '+x.entity+' '+x.recordId+' · '+(x.message||'')).join('\n'))||'七项勾稽关系全部通过。'):'尚未执行对账，点击下方「执行财务对账」。'
+  home.innerHTML='<div class=line><b><h1>异常与对账中心</h1></b></div><div class=muted>业务异常跟进后仍会保留；财务对账与会计期间锁定在这里统一处理。</div>'+riskTabs()+
+   '<article><div class=line><b><h3>财务对账（七项勾稽）</h3></b><button class=primary data-ui-click="reconcile16()">执行财务对账</button><button data-ui-click="health16()">完整性检查</button></div><p class=muted>只读检查，不修改数据。存在硬错误时不能锁定会计期间。</p><pre id=fusionReconcileOut style="white-space:pre-wrap;max-height:180px;overflow:auto;font-size:12px">'+esc(line)+'</pre></article><div id=periods16 class="panel section14"></div>'
+  if(typeof periodPanel==='function')periodPanel()
+  window.scrollTo(0,0);return
+ }
  const {sum,issues:list,projects,pending}=info,tasks=data.map((x,i)=>({...x,i})),open=tasks.filter(t=>!t.done&&t.status!=='已完成').sort((x,y)=>(x.due||'9999').localeCompare(y.due||'9999'))
  const now=new Date(),day=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),late=open.filter(x=>x.due&&(x.due.slice(0,10)<day||x.due===day&&x.clock&&x.clock<now.toTimeString().slice(0,5))),risk=k==='risk'
  issues=[...list,...priorities(engineering,day)]
  const metric=(label,n,h,to,c)=>'<button class=metric style="--c:'+c+'" data-ui-click="jump(\''+to+'\',\'\')">'+label+'<strong>'+n+'</strong><small>'+h+'　↗</small></button>'
  const bar=(label,n,c)=>'<div class=line><b>'+label+'</b>'+n+'%</div><div class=meter><div style="background:'+c+';width:'+Math.max(0,Math.min(100,n))+'%"></div></div>'
- home.innerHTML='<div class=line><b><h1>'+(risk?'异常检查中心':'佳慧，今天先处理什么？')+'</h1></b><span>'+now.toLocaleDateString('zh-CN',{dateStyle:'full'})+'</span></div><div class=muted>'+(risk?'全部工程 · 跟进完成后仍保留未消除的业务异常。':'工作与工程全局汇总 · 数据保存在本机。')+'</div>'+(risk?'':safetyPanel()+focusList(open,day,now.toTimeString().slice(0,5)))+'<div class=grid>'+
+ home.innerHTML='<div class=line><b><h1>'+(risk?'异常检查中心':'佳慧，今天先处理什么？')+'</h1></b><span>'+now.toLocaleDateString('zh-CN',{dateStyle:'full'})+'</span></div><div class=muted>'+(risk?'全部工程 · 跟进完成后仍保留未消除的业务异常。':'工作与工程全局汇总 · 数据保存在本机。')+'</div>'+(risk?riskTabs():wizardCard()+safetyPanel()+focusList(open,day,now.toTimeString().slice(0,5)))+'<div class=grid>'+
  metric('未完成事项',open.length,late.length+' 项已逾期','0','#2563eb')+metric('工程形象进度',sum.a+'%',projects+' 个项目档案','progress','#00998a')+metric('账面确认进度',sum.b+'%',pending+' 条进度待确认','progress','#7450db')+metric('需核查异常',issues.length,issues.filter(x=>x.view==='payables').length+' 组应付风险','risk','#e38b23')+'</div>'+
  (risk?'':'<div class=split><article><div class=line><b><h3>近期工作</h3></b><button class=link data-ui-click="jump(0)">全部事项 →</button></div>'+ (open.slice(0,4).map(t=>'<div class=entry><div>'+esc(t.title)+'<small>'+esc(t.module)+' · '+esc(t.owner)+'</small></div><span class="'+(late.includes(t)?'flag':'')+'">'+esc(t.due||'未排期')+'</span><button data-ui-click="task('+t.i+')">办理</button></div>').join('')||'暂无待办')+'</article><article><div class=line><b><h3>工程与账面</h3></b><button class=link data-ui-click="jump(\'progress\',\'\')">进度监控 →</button></div><p class=muted>各工作项最新累计 · 按计划不含税宽扎加权，含待确认</p>'+bar('形象进度',sum.a,'#089b8d')+bar('账面进度',sum.b,'#7555de')+'<hr><div class=line><button data-ui-click="jump(\'ao\')">安哥拉双表核对</button><button data-ui-click="jump(\'payables\',\'\')">供应商应付比对</button></div></article></div>')+
  '<article><div class=line><b><h3>工程、资产与付款异常</h3></b>'+(risk?'<select id="kind" data-ui-change="changeRisk(this.value);summary(\'risk\')"><option value=all>全部异常</option><option value=contracts>合同到期</option><option value=payments>发票与核销</option><option value=assets>资产异常</option><option value=progress>进度偏差</option><option value=payables>付款风险</option></select>':'<button class=link data-ui-click="jump(\'risk\')">查看全部 →</button>')+'</div><p class=muted>形象与账面相差至少 10 个百分点，或超付、长期预付。按最早付款日期提示，实际账龄需复核。</p>'+
@@ -355,7 +408,56 @@ function summary(k){
  }).join('')||'暂无匹配异常')+'</article>'
  if(risk)$('kind').value=filter
 }
-Object.assign(window,{jump,source,task,assign,summary,changeRisk(v){filter=v}})
+
+function riskTabs(){
+ return '<div class="tabs" style="margin:8px 0 12px"><button class="'+(riskTab==='issues'?'on':'')+'" data-ui-click="fusionRiskTab(\'issues\')">异常检查</button><button class="'+(riskTab==='recon'?'on':'')+'" data-ui-click="fusionRiskTab(\'recon\')">财务对账与会计期间</button></div>'
+}
+function wizardCard(){
+ let backed=false
+ try{const s=desk('safety');backed=!!s&&!!s.last}catch(e){}
+ const hasTasks=!!data.length,hasIssues=!!issues.length,openCount=data.filter(x=>!x.done&&x.status!=='已完成').length
+ const steps=[
+  {t:'导入业务数据',d:'从统一表格导入或各台账右上角导入，先下载模板再填写。',done:hasTasks||!!engineering?.projects?.length,btn:'去导入',act:"jump('import')"},
+  {t:'核对异常',d:'处理合同到期、应付风险、发票与资产异常。',done:hasTasks&&!hasIssues,btn:'看异常',act:"jump('risk')"},
+  {t:'办理日常工作',d:'把待办安排到今日，到期会提醒。',done:hasTasks&&!openCount,btn:'看工作',act:"jump('1')"},
+  {t:'备份数据',d:'导出完整 JSON，或设置第二目录自动备份。',done:backed,btn:'去备份',act:"jump('backup')"}
+ ]
+ return '<article class="wizard"><div class="wizard-head"><b>4 步开始使用</b><span class="muted">'+(demo?'当前是示例库，可先熟悉再切换':'按顺序完成，随时可回来查看')+'</span></div>'+
+  (demo?'<div class="demo-banner">当前展示的是示例数据，不会写入你的真实账本。<button data-ui-click="switchMode()">切换到我的数据</button></div>':'')+
+  '<div class="wizard-steps">'+steps.map((x,i)=>'<div class="wizard-step'+(x.done?' done':'')+'"><span class="wstep-no">'+(x.done?'✓':(i+1))+'</span><div class="txt"><b>'+x.t+'</b><small>'+x.d+'</small></div><button data-ui-click="'+x.act+'">'+x.btn+'</button></div>').join('')+'</div>'+
+  '<div class="wizard-actions"><button data-ui-click="openSelfTest()">功能自测与版本信息</button><button data-ui-click="exportTestTemplates()">导出工程测试模板包</button></div></article>'
+}
+function openSelfTest(){
+ let pathInfo='',safetyInfo='',extra=''
+ try{pathInfo=desk('paths')||''}catch(e){}
+ try{safetyInfo=desk('safety')||''}catch(e){}
+ try{const d=desk('stats');extra=d?('记录 '+Object.values(d).filter(x=>typeof x==='number').reduce((a,b)=>a+b,0)):''}catch(e){}
+ let rec='尚未执行对账'
+ try{const r=desk('reconcile');if(r&&r.summary)rec='规则通过 '+r.summary.passedRules+'/'+r.summary.totalRules+'，错误 '+r.summary.failedCount+' 项'}catch(e){rec='对账读取失败：'+e.message}
+ const modal=document.createElement('dialog')
+ modal.id='selfTestDialog'
+ modal.style.cssText='max-width:620px;padding:22px;border:0;border-radius:16px'
+ modal.innerHTML='<h2>功能自测与版本信息</h2>'+
+  '<div class="kv"><span>当前版本</span><b>v'+esc(VERSION)+'</b></div>'+
+  '<div class="kv"><span>当前库</span><b>'+(demo?'示例库':'融合试用库')+'</b></div>'+
+  '<div class="kv"><span>项目档案</span><b>'+(info&&info.projects!=null?esc(info.projects):'—')+' 个</b></div>'+
+  '<div class="kv"><span>财务对账</span><b>'+esc(rec)+'</b></div>'+
+  '<div class="kv"><span>记录历史</span><b>业务表每行「历史」可查看差异并恢复</b></div>'+
+  '<div class="kv"><span>拖入文件</span><b>导入区、双表区与资料区均支持拖入并回显文件名</b></div>'+
+  '<div class="kv"><span>程序目录</span><b style="overflow-wrap:anywhere">'+esc(pathInfo.app||'—')+'</b></div>'+
+  '<div class="kv"><span>数据目录</span><b style="overflow-wrap:anywhere">'+esc(pathInfo.data||'—')+'</b></div>'+
+  '<div class="kv"><span>备份状态</span><b>'+(safetyInfo&&safetyInfo.last?'最近手动 '+(safetyInfo.last?new Date(safetyInfo.last).toLocaleString('zh-CN'):''):'尚未手动备份')+'</b></div>'+
+  '<p class="muted">如果桌面仍有旧版快捷方式，请删除后只保留当前版本入口；数据目录显示的就是新版本实际使用位置。</p>'+
+  '<div class="row" style="margin-top:12px"><button data-ui-click="exportTestTemplates()">导出工程测试模板包</button>'+(demo?'<button data-ui-click="switchMode()">切换到我的数据</button>':'')+'<form method="dialog" style="display:inline"><button class="primary">关闭</button></form></div>'
+ modal.addEventListener('close',()=>modal.remove())
+ document.body.appendChild(modal)
+ modal.showModal()
+}
+function exportTestTemplates(){
+ if(frame&&frame.contentWindow)frame.contentWindow.postMessage({action:'exportAllTemplates'},'*')
+ else alert('工程页尚未加载，请稍后重试。')
+}
+Object.assign(window,{jump,source,task,assign,summary,changeRisk(v){filter=v},fusionRiskTab,openSelfTest,exportTestTemplates})
 window.fusionCheck=async()=>{
  if(!desk('testing'))return;const until=Date.now()+14000
  const wait=async fn=>{while(!fn()){if(Date.now()>until)throw Error('融合检查超时');await new Promise(r=>setTimeout(r,80))}}

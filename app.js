@@ -150,7 +150,7 @@ function syncProject(){
 function go(i){
  if(i===9){checkMonth=day().slice(0,7);checkTab=0;checkPerson='';checkModule=''}
  if(i===10){vaultType='';vaultSearch='';vaultStar=false}
- if(i!==page){aoReset();importToken++;importState=null;importMessage=''}
+ if(i!==page){aoReset();importToken++;importState=null;importMessage='';importFail=''}
  pageSlice=0
  page=i;showArchive=false;f=i===0?{focus:0}:{}
  if(i===1)dailyTab=0
@@ -486,6 +486,21 @@ function slice14(list){
  return list.slice(pageSlice*25,pageSlice*25+25)
 }
 function pages14(list){return pager14(pageSlice,list.length,'pageSlice')}
+function appTabs(page){
+ const key=typeof fusionActiveKey==='function'?fusionActiveKey():''
+ const sets={
+  1:[['日常工作','go',1],['工作事项总览','go',0],['SAP 与项目','go',2],['团队管理','go',3],['周期工作','go',6],['工作复盘','go',4]],
+  7:[['工作与财务表格','go',7],['工程数据中心','jump','center'],['安哥拉双表','jump','ao']],
+  9:[['月度检查','go',9],['工作月报','go',8]],
+  5:[['备份与恢复','go',5],['操作日志','jump','audit']]
+ }
+ const set=sets[page]
+ if(!set)return ''
+ return '<nav class=tabs>'+set.map(([l,kind,v])=>{
+  const on=kind==='go'?page===v&&(v!==7||key!=='center'&&key!=='ao'):key===v
+  return '<button class="'+(on?'on':'')+'" data-ui-click="'+(kind==='go'?'go('+v+')':"jump('"+v+"')")+'">'+l+'</button>'
+ }).join('')+'</nav>'
+}
 function render(){
  if(typeof fusionPersonal==="function")fusionPersonal(page);
  if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" data-ui-click="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 1.7 β1</small>'
@@ -494,6 +509,7 @@ function render(){
  const create=page>=4||page===3?'':plus(page===0?'新建事项':newNames[currentModule()],'edit()',page===0||page===1?'primary':'')
  const hints=[new Date().toLocaleDateString('zh-CN',{dateStyle:'full'}),'按业务类型录入和核对财务明细','选择项目，跟进任务和阶段成果','维护分工，记录考评与检查结果','按完成日期回顾工作和下一步计划','管理本机快照与导出文件','设置重复规则，自动安排例行工作','将工作事项、凭证明细和科目余额分别归集','选择月份，生成可编辑的主管工作总结','按截止月份检查工作，跟进未完成事项','集中查阅制度、模板、操作手册和常用链接']
  $('app').innerHTML='<div class="row heading"><div><h1>'+(page===0?'佳慧个人工作台':pages[page])+'</h1><small>'+hints[page]+(demo?'　·　示例数据':'')+'</small></div><div class="row push">'+(draft?button('继续草稿','edit(null,true)'):'')+shortcut+create+'</div></div>'
+ if(typeof appTabs==='function')$('app').innerHTML+=appTabs(page)
  if(page===5)return backup()
  if(page>=6){$('app').innerHTML+=[cyclesView,importView,monthlyView,checkView,vaultView][page-6]();return}
  $('app').innerHTML+=[dashboard,dailyView,projectsView,teamView,reviewView][page]()
@@ -745,7 +761,7 @@ function cyclesView(){
  '<div class="panel section14"><div class=row><h3>最近生成的工作</h3>'+button('全部事项','agenda(5)','push flat')+'</div>'+data.filter(t=>t.ruleId).sort((a,b)=>cmpDate(b.created,a.created)||cmpDate(b.due,a.due)).slice(0,10).map(taskLine).join('')+'</div>'
 }
 
-let importState=null,importMessage='',importToken=0
+let importState=null,importMessage='',importToken=0,importFail='',pickedFile15=null,docDropFail=''
 const kinds14=['工作事项','凭证明细','科目余额']
 const labels14={ext:'外部编号',created:'创建日期',title:'事项名称',module:'工作模块',owner:'负责人',due:'截止日期',clock:'截止时刻',priority:'优先级',status:'状态',done:'完成日期',project:'项目',period:'会计期间',company:'核算主体',voucherDate:'凭证日期',voucher:'凭证字号',line:'分录行号',summary:'摘要',code:'科目编码',account:'科目名称',dept:'部门',partner:'往来单位',currency:'币种',opening:'期初余额',debit:'借方发生额',credit:'贷方发生额',closing:'期末余额',book:'账面金额',actual:'实际金额',reason:'差异原因',note:'备注',aux:'辅助核算',source:'数据来源',review:'复盘'}
 const keys14=[
@@ -927,10 +943,10 @@ function faultTable(){
  if(!aoResult.length)return ''
  return '<h3>逐行异常 · '+aoFaults.length+' 处</h3><p>同末级科目、供应商、币种按源行顺序计算，借正贷负。上行表内余额加借减贷，首行无期初时参考余额表期初。原币与宽扎分别核对。逆序或重复期初请先检查原表。最多预览 100 处。</p>'+(aoFaults.length?'<div class=scroll><table style="white-space:nowrap">'+[rowHead,...aoFaults.slice(0,100)].map((r,j)=>'<tr>'+r.map(x=>j?'<td>'+esc(x)+'</td>':'<th>'+esc(x)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')
 }
-let aoOpen=false,aoPair=[],aoResult=[],aoMsg='',aoRead=false,aoEpoch=0
+let aoOpen=false,aoPair=[],aoResult=[],aoMsg='',aoRead=false,aoEpoch=0,aoFail=[null,null]
 const aoHead=['末级科目','供应商','币种','口径','结果','表内期初','累计借方','累计贷方','表内期末','明细期初','明细借方','明细贷方','借方差额','贷方差额']
 function aoReset(open=false){
- aoEpoch++;aoOpen=open;aoPair=[];aoResult=[];aoMsg='';aoRead=false
+ aoEpoch++;aoOpen=open;aoPair=[];aoResult=[];aoMsg='';aoRead=false;aoFail=[null,null]
 }
 function aoPreview(){
  aoFaults=[]
@@ -939,18 +955,18 @@ function aoPreview(){
 }
 async function aoFile(k,file){
  if(!file)return
- if(!/\.xlsx$/i.test(file.name)){alert('请选择 xlsx 文件');return}
+ if(!/\.xlsx$/i.test(file.name)){aoPair[k]=null;aoFail[k]={name:file.name,error:'请选择 xlsx 文件'};aoMsg='';render();return}
  if(aoRead)aoReset(true)
  const token=++aoEpoch
- aoPair[k]=null;aoResult=[];aoMsg='正在检查 '+file.name;render()
+ aoPair[k]=null;aoResult=[];aoFail=[null,null];aoMsg='正在检查 '+file.name;render()
  try{
  const w=await WorkbookIO.openWorkbook(await file.arrayBuffer(),file.name)
  const item=Angola.parse(await w.rows(0),k)
  if(token!==aoEpoch)return
  if(aoPair[1-k]&&aoPair[1-k].end!==item.end)throw Error('两表期间不一致，请重新选择')
  aoPair[k]={...item,name:file.name,sheet:w.names[0],kind:2-k,aoa:true,count:item.records.length}
- aoMsg='';aoPreview()
- }catch(e){if(token!==aoEpoch)return;aoMsg=file.name+' · '+e.message}
+ aoFail[k]=null;aoMsg='';aoPreview()
+ }catch(e){if(token!==aoEpoch)return;aoPair[k]=null;aoFail[k]={name:file.name,error:e.message};aoMsg=''}
  render()
 }
 function aoHistory(i){
@@ -976,7 +992,7 @@ function aoExport(){
 function aoView(){
  const seen=new Set(),n=aoResult.filter(r=>r[4]!=='一致').length
  return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>选择两份同年 1 月至当月的 .xlsx 首表。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
- [0,1].map(i=>{const b=aoPair[i];return '<div class=file-zone><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?b.name:'待选择')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':'')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
+ [0,1].map(i=>{const b=aoPair[i],f=aoFail[i];return '<div class="file-zone'+(b?' has-file':'')+'" data-drop="ao:'+i+'"><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?('✓ 已选文件：'+b.name):f?('⚠ '+f.name):'待选择（可拖入文件）')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':f?'<small class=danger>'+esc(f.error)+'</small>':'<small>拖入 .xlsx 到此处，或点击右侧选择</small>')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
  (aoMsg?'<p class=callout>'+esc(aoMsg)+'</p>':'')+
  faultTable()+(aoResult.length?'<div class=row><h3>待核对 '+n+' / '+aoResult.length+' 项</h3>'+button('导出全部核对结果','aoExport()','push')+(aoRead?'':button('保存双表','aoCommit()','primary'))+'</div><p>按供应商名称精确匹配，借正贷负。核对期初、累计借贷和余额表平衡关系，同时检查明细逐行滚动余额。差额为余额表减明细账。优先展示差异，最多预览 100 行。</p><div class=scroll><table style="white-space:nowrap">'+[aoHead,...aoResult.slice(0,100)].map((r,j)=>'<tr>'+r.map(v=>j?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')+
  '</div><div class="panel section14"><h3>累计快照</h3><p>各月独立保存，不跨月相加，不计入常规工作月报。</p>'+batches.map((b,i)=>{
@@ -989,8 +1005,8 @@ function importView(){
  if(aoOpen)return aoView()
  const s=importState
  return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 年初累计 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+button('下载示例','importTemplate(true)')+(demo?button('直接载入示例','trySample()','primary'):'')+'</div>'+
- '<div class=file-zone><i>'+icon(6)+'</i><div><b>'+esc(s?.name||'Excel 工作簿或 CSV')+'</b><small>支持 .xlsx 和 .csv，最多 20 MB、10,000 行。文件仅在本机解析。</small></div>'+
- button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+'<input hidden type=file id=importFile accept=".xlsx,.csv" data-ui-change="openImport(this.files[0])"></div>'+
+ '<div class="file-zone'+(s?.name?' has-file':'')+'" data-drop="import"><i>'+icon(6)+'</i><div><b>'+esc(s?.name?(s.working?'正在读取：':'✓ 已选文件：')+s.name:'Excel 工作簿或 CSV')+'</b><small>'+esc(s?.name?(s.size?prettyBytes(s.size)+' · ':'')+(s.error?'读取失败，可重新选择或拖入其他文件':s.working?'正在读取…':'已读取，请核对下方工作表与字段'):'拖入文件到此处，或点击右侧选择。支持 .xlsx 和 .csv，最多 20 MB；文件仅在本机解析。')+'</small>'+(importFail?'<small class=danger>'+esc(importFail)+'</small>':'')+'</div>'+
+ button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+(s?.name&&!s.working?button('清除','clearImport()'):'')+'<input hidden type=file id=importFile accept=".xlsx,.csv" data-ui-change="openImport(this.files[0])"></div>'+
  (importMessage?'<p class=callout role=status>'+esc(importMessage)+'</p>':'')+
  (s?.wb?'<div class="import-settings"><label>工作表<select data-ui-change="readSheet(Number(this.value))">'+s.wb.names.map((name,i)=>'<option value="'+i+'" '+(i===s.sheet?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>'+
  '<label>导入到<select data-ui-change="remap(Number(this.value),null)">'+optsIndexed(kinds14,s.kind)+'</select></label>'+
@@ -1009,7 +1025,7 @@ async function openImport(file){
   if(token!==importToken||page!==7)return
   importState.wb=wb
   await readSheet(0)
- }catch(e){if(token===importToken){importMessage='没有写入数据。'+e.message;importState=null;render()}}
+ }catch(e){if(token===importToken){importMessage='没有写入数据。'+e.message;importFail=e.message;importState={name:file.name,size:file.size,error:true};render()}}
 }
 async function readSheet(i){
  const s=importState,token=++importToken
@@ -1547,7 +1563,26 @@ async function attach15(d,file){
  for(let n=0;n<bytes.length;n+=16384)binary+=String.fromCharCode(...bytes.subarray(n,n+16384))
  Object.assign(d,{filename:file.name,hash,size:bytes.length,payload:btoa(binary)})
 }
+function clearImport(){importToken++;importState=null;importMessage='';importFail='';render()}
+function dropFile(kind,arg,file){
+ if(!file)return
+ if(kind==='import'){if(page!==7)go(7);openImport(file);return}
+ if(kind==='ao'){const k=Number(arg)||0;if(page!==7){go(7)}aoOpen=true;aoFile(k,file);return}
+ if(kind==='doc'){if(!$('memberDialog').open)docEditor();applyDocFile(file);return}
+}
+function docFileCardHTML(file){
+ return '<div class="file-card'+(docDropFail?' error':'')+'"><div class=fc-main><b>✓ 已选文件：'+esc(file.name)+'</b><small>'+prettyBytes(file.size||0)+(docDropFail?' · '+esc(docDropFail):'')+'</small></div>'+button('重新选择','document.getElementById("pick15").click()')+button('清除','clearDocFile()')+'</div>'
+}
+function applyDocFile(file){
+ if(!file)return
+ pickedFile15=file;docDropFail=''
+ const form=$('docForm')
+ if(form&&!form.elements.title.value.trim())form.elements.title.value=file.name.replace(/\.[^.]+$/,'')
+ const box=$('docFileCard');if(box)box.innerHTML=docFileCardHTML(file)
+}
+function clearDocFile(){pickedFile15=null;docDropFail='';const box=$('docFileCard');if(box)box.innerHTML='';const fi=$('pick15');if(fi){try{fi.value=''}catch{}}}
 function docEditor(i=-1){
+ pickedFile15=null;docDropFail=''
  const old=docs[i],d=old||{title:'',category:vaultType||'财务制度',tags:'',note:'',link:'',filename:'',star:true}
  const p=$('memberDialog'),groups=[...new Set([...docGroups,...docs.map(x=>x.category)])]
  p.innerHTML='<div class=row><h3 id=memberHeading>'+(old?'编辑资料':'添加资料')+'</h3>'+button('关闭','closeTools()','push flat')+'</div>'+
@@ -1557,15 +1592,15 @@ function docEditor(i=-1){
  '<label class=full>文字内容或说明<textarea rows=4 name=note placeholder="可直接粘贴常用流程、注意事项或资料摘要">'+esc(d.note)+'</textarea></label>'+
  '<label class=full>资料网址<input name=link type=url placeholder="https://" value="'+esc(d.link)+'"></label>'+
  (d.filename?'<label class=full><span><input type=checkbox name=removeFile> 移除当前文件　'+esc(d.filename)+'</span></label>':'')+
- '<label class=full>'+(d.filename?'替换文件':'选择本机文件')+'<input type=file id=pick15 accept="'+fileTypes15.map(t=>'.'+t).join(',')+'"></label>'+
+ '<div class="full"><span class="muted">'+(d.filename?'替换文件':'选择本机文件（可拖入）')+'</span><div class="file-drop" data-drop="doc">拖入文件到此处，或点击选择<input type=file id=pick15 accept="'+fileTypes15.map(t=>'.'+t).join(',')+'"></div><div id=docFileCard>'+(pickedFile15?docFileCardHTML(pickedFile15):'')+'</div></div>'+
  '<small class=full>文字、网址或文件至少填一项。每条最多一个文件，支持 PDF、DOCX、XLSX、PPTX、TXT、CSV 及常用图片，单个文件限 20 MB。</small>'+
  '<label class=full><span><input name=star type=checkbox '+(d.star?'checked':'')+'> 加入收藏，在首页快速查阅</span></label>'+
  '<span role=alert class="full danger" id=docError></span><button class="primary full" id=save15>保存资料</button></form>'
  const form=$('docForm')
- $('pick15').onchange=()=>{const file=$('pick15').files[0];if(file&&!form.elements.title.value.trim())form.elements.title.value=file.name.replace(/\.[^.]+$/,'')}
+ $('pick15').onchange=()=>{const file=$('pick15').files[0];if(file)applyDocFile(file)}
  form.onsubmit=async e=>{
   e.preventDefault()
-  const input=new FormData(form),file=$('pick15').files[0],remove=input.has('removeFile')
+  const input=new FormData(form),file=pickedFile15||$('pick15').files[0],remove=input.has('removeFile')
   const value=k=>String(input.get(k)||'').trim()
   const item={id:uid(),filename:'',size:0,hash:'',...old,title:value('title'),category:value('category'),tags:value('tags'),link:value('link'),note:value('note'),updated:day(),star:input.has('star')}
   const submit=$('save15'),err=$('docError')
@@ -1593,10 +1628,12 @@ function storagePanel(){
  const p=$('storage16')
  try{
   const x=desk('stats')
+  let paths=null;try{paths=desk('paths')}catch{}
+  const pathInfo=paths?'<div class="callout" style="overflow-wrap:anywhere"><b>当前版本 v'+esc(paths.version||'2.0.0-beta.10')+'</b><br>程序目录：'+esc(paths.app||'—')+'<br>数据目录：'+esc(paths.data||'—')+'<br><small>如桌面仍有旧版本入口，请删除旧快捷方式，只保留 v2.0.0-beta.10 新入口；旧数据目录不要手动删除。</small></div>':''
   const warning=x.over?'受保护的恢复点超过自动配额，需调整配额。':x.free<5368709120?'剩余空间不足 5 GB，建议尽快腾出空间。':x.free<10737418240?'剩余空间不足 10 GB，请关注容量。':''
   let upgradeNote=''
   try{const u=desk('upgradeDiff');if(u&&u.diff)upgradeNote='<p class="muted">版本升级基线对比（'+esc(u.from||'legacy')+' → '+esc(u.to)+'）：'+(u.diff.hasChanges?'数量变化 '+u.diff.countChanges+' 项，金额变化 '+u.diff.amountChanges+' 项。':'数量与金额未发现变化。')+'</p>'}catch{}
-  p.innerHTML='<div class="row wrap15"><h3>存储空间 · 试用库</h3>'+button('完整性检查','health16()','push quick')+button('财务对账','reconcile16()','push quick')+'</div>'+upgradeNote+'<div class=metrics14>'+
+  p.innerHTML=pathInfo+'<div class="row wrap15"><h3>存储空间 · 试用库</h3>'+button('完整性检查','health16()','push quick')+button('财务对账','reconcile16()','push quick')+'</div>'+upgradeNote+'<div class=metrics14>'+
   [['业务库（含资料）',x.db],['自动快照（去重后）',x.auto],['完整备份',x.full],['磁盘剩余',x.free]].map(([t,n])=>'<div><small>'+t+'</small><b style="font-size:20px">'+prettyBytes(n)+'</b></div>').join('')+'</div>'+
   (warning?'<p class=danger>'+warning+'</p>':'')+
   '<p>自动快照按块压缩，未变化的内容只保留一份。达到配额后优先清理较早的未锁定快照。最新一份、锁定项和完整备份受保护，实际占用可能超过配额。</p>'+
