@@ -74,6 +74,36 @@ function periodOf(k,r,ctx={}){
  if(k==='data')return period.test(r.period)&&(r.voucher||r.line||r.opening||r.closing||r.debit||r.credit)?r.period:''
  return ''
 }
+// Compare source facts as a multiset. Export period and physical row position may change.
+function lockedHistory(next,previous,locked){
+ const details=batches=>(batches||[]).filter(b=>b.aoa&&b.kind===1)
+ const before=details(previous.batches),after=details(next.batches)
+ const latest=(rows,month)=>rows.filter(b=>b.end>=month&&b.end.slice(0,4)===month.slice(0,4))
+  .sort((a,b)=>b.end.localeCompare(a.end)||b.revision-a.revision)[0]
+ const oldById=new Map(before.map(b=>[b.id,b]))
+ for(const month of locked){
+  const prior=latest(before,month),current=latest(after,month)
+  const changed=after.filter(b=>b.end>=month&&b.end.slice(0,4)===month.slice(0,4)&&
+    JSON.stringify(oldById.get(b.id))!==JSON.stringify(b))
+  if(current?.id!==prior?.id)changed.push(current)
+  if(!changed.length)continue
+  const facts=batch=>{
+   const out=[]
+   for(const r of batch?.records||[]){
+    if((r.date||batch.end.slice(0,4)+'-01').slice(0,7)!==month)continue
+    out.push(JSON.stringify([r.date,r.code,r.vendor,r.currency,r.voucher,r.type,r.summary,
+      r.dr,r.drBase,r.cr,r.crBase,r.closeDir,r.close,r.closeBase]))
+   }
+   return out.sort()
+  }
+  const base=facts(prior)
+  for(const b of new Set(changed)){
+   const rows=facts(b)
+   if(rows.length!==base.length||rows.some((s,i)=>s!==base[i]))
+    throw Error('会计期间 '+month+' 已锁定，累计明细与历史不符（原 '+base.length+' 行，本次 '+rows.length+' 行），请核对源表')
+  }
+ }
+}
 function checkLocked(next,previous={},locked=[]){
  if(!locked||!locked.length)return
  const set=new Set(locked),ent=next.engineering||{},prev=previous.engineering||{}
@@ -92,15 +122,18 @@ function checkLocked(next,previous={},locked=[]){
  for(const k of Object.keys(Input.labels))cmp(k,prev[k],ent[k],ctx)
  cmp('data',previous.data,next.data)
  // 批次一旦涉及锁定期间，新增、改动或删除该批次均需先解锁。
+ lockedHistory(next,previous,locked)
  const oldB=new Map((previous.batches||[]).map(b=>[b.id,b])),seenB=new Set()
  for(const b of next.batches||[]){
   seenB.add(b.id);const rows=Array.isArray(b.records)?b.records:[]
-  const p=rows.map(r=>periodOf('data',r)).find(x=>x&&set.has(x))
-  if(!p)continue
+  const p=rows.map(r=>r.period).find(x=>x&&set.has(x))
   const prior=oldB.get(b.id)
+  const oldPeriod=prior?.records.find(r=>set.has(r.period))?.period
+  if(oldPeriod&&JSON.stringify(prior)!==JSON.stringify(b))fail(oldPeriod,'batch',b.id)
+  if(!p)continue
   if(!prior||JSON.stringify(prior)!==JSON.stringify(b))fail(p,'batch',b.id)
  }
- for(const b of previous.batches||[]){const p=(b.records||[]).map(r=>periodOf('data',r)).find(x=>x&&set.has(x));if(p&&!seenB.has(b.id))fail(p,'batch',b.id)}
+ for(const b of previous.batches||[]){const p=(b.records||[]).map(r=>r.period).find(x=>x&&set.has(x));if(p&&!seenB.has(b.id))fail(p,'batch',b.id)}
 }
 function validate(next,previous={},locked=[]){
  if(locked?.length)checkLocked(next,previous,locked)

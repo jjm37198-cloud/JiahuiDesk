@@ -1868,9 +1868,9 @@ function openModal({title,body,foot,buttons,wide=false,onConfirm}){
     f.appendChild(btn);
   });
   modalOnConfirm=onConfirm||null;
-  $('#modalMask').classList.add('show');
+  $('#modalMask').classList.add('show');if(typeof parent!=='undefined')parent.postMessage({action:'modal',open:true},'*');
 }
-function closeModal(){if(entityCommit)return;cancelRead();$('#modalMask').classList.remove('show');modalOnConfirm=null}
+function closeModal(){if(entityCommit)return;cancelRead();$('#modalMask').classList.remove('show');if(typeof parent!=='undefined')parent.postMessage({action:'modal',open:false},'*');modalOnConfirm=null}
 $('#modalClose').onclick=closeModal;
 $('#modalMask').addEventListener('mousedown',e=>{if(e.target.id==='modalMask')closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modalMask').classList.contains('show'))closeModal()});
@@ -1885,7 +1885,7 @@ const GROUP_VIEWS={
 };
 function groupTabs(v){
  const g=Object.values(GROUP_VIEWS).find(list=>list.some(x=>x[1]===v));
- if(!g)return '';
+ if(!g||window.parent!==window)return '';
  return '<nav class="subtabs">'+g.map(([l,k])=>'<button class="'+(k===v?'on':'')+'" onclick="switchGroupView(\''+k+'\')">'+esc(l)+'</button>').join('')+'</nav>';
 }
 function switchGroupView(v){
@@ -3614,6 +3614,7 @@ function selectSheet(){
    for(const addr of Object.keys(ws)){
     if(addr.startsWith('!'))continue
     const cell=ws[addr],{r,c}=XLSX.utils.decode_cell(addr)
+    if(cell.f)throw Error(addr+' 含公式，缓存值无法验证。请在 Excel 重新计算并核对，复制为值后导入')
     if(cell.t==='e'||cell.f&&cell.v==null)throw Error(addr+' 存在错误或公式无结果，请先粘贴为值')
     if(cell.t!=='n'||!imp.grid[r])continue
     if(cell.z&&XLSX.SSF.is_date(cell.z)){
@@ -3665,7 +3666,7 @@ function importSelection(){
 
 function openImportWizard(target){
  lastInputIssues=''
-  IMPORT={step:1,entKey:target||'projects',headers:[],rows:[],map:{},fileName:'',autoCreate:false,created:{},locked:!!target,file:null,fileError:''};
+  IMPORT={step:1,lockedTarget:target,entKey:target||'projects',headers:[],rows:[],map:{},fileName:'',autoCreate:false,created:{},locked:!!target,file:null,fileError:''};
   showImportModal();
 }
 function importFileCardHTML(file,error){
@@ -3934,6 +3935,7 @@ function commitImport(){
  try{
   lastInputIssues='';if($('#impIssues'))$('#impIssues').textContent=''
   if(IMPORT.blocked)throw Error("隐藏行须人工复核")
+  if(IMPORT.lockedTarget&&IMPORT.entKey!==IMPORT.lockedTarget)throw Error('导入目标已变化，请重新选择')
   reviewColumns(IMPORT)
   if(IMPORT.identity>=0&&IMPORT.ignored?.has(IMPORT.identity))throw Error('唯一编号列不能同时忽略')
   if(IMPORT.lastIdentity>=0&&IMPORT.identity!==IMPORT.lastIdentity)throw Error('本表上次使用唯一编号，请重新选择第 '+(IMPORT.lastIdentity+1)+' 列，防止重复追加')
@@ -4381,8 +4383,15 @@ function setProjectFilter(v){
   FILTER.category='';FILTER.status='';FILTER.currency='';FILTER.month='';FILTER.search='';
   renderView();
 }
+const savedFilters=new Map()
 function renderView(v){
-if(v&&v!==CURRENT_VIEW){Object.assign(FILTER,{month:'',status:'',category:'',currency:'',search:''});CURRENT_VIEW=v}parent.postMessage({action:'route',view:CURRENT_VIEW},'*');
+if(v&&v!==CURRENT_VIEW){
+ const {month,status,category,currency,search,project}=FILTER
+ savedFilters.set(CURRENT_VIEW,{month,status,category,currency,search,project})
+ const old=savedFilters.get(v)
+ Object.assign(FILTER,old&&old.project===project?old:{month:'',status:'',category:'',currency:'',search:''})
+ CURRENT_VIEW=v
+}parent.postMessage({action:'route',view:CURRENT_VIEW},'*');
   $$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===CURRENT_VIEW));
   const t=VIEW_TITLES[CURRENT_VIEW]||['工作台',''];
   $('#crumbParent').textContent='工程管理工作台';$('#crumbCurrent').textContent=t[0];
@@ -4489,7 +4498,7 @@ const saved=initial;DB=saved|| (example?seedDB():blankDB());if(!saved&&example)O
   if(!saved&&example||migrated||matched)saveState(true);
   bindEvents();renderView();updateStorageInfo();
 }
-window.api={open(v,p){if(p!==undefined)Object.assign(FILTER,{project:p,month:'',category:'',search:'',status:'',currency:''});renderView(v)},info(){
+window.api={open(v,p){if(p!==undefined)savedFilters.clear();if(p!==undefined)Object.assign(FILTER,{project:p,month:'',category:'',search:'',status:'',currency:''});renderView(v)},info(){
 const rows=latestProgressRows(DB.progress),sum=weighted(rows,DB.progress),issues=[]
 for(const a of DB.assets)if(badRow('assets',a,a.id))issues.push({key:'asset'+a.id,record:a.id,project:'固定资产',pid:'',view:'assets',title:'资产原值或折旧异常 · '+a.cardNo,note:'核对原值、累计折旧和卡片号，不自动改账',value:'待复核'})
 for(const r of rows){const s=progressStats(r,DB.progress),d=s.actualPercent-s.bookPercent

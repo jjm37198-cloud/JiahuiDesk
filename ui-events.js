@@ -1,7 +1,7 @@
 'use strict'
 // Only named actions are accepted. Attribute values are never evaluated as JavaScript.
 ;(()=>{
- const calls={switchMode,startTrial,memberEdit,memberState,personTasks,tabAt,csv,edit,teamTasks,delegateTask,projectAt,act,agenda,go,fromMeeting,projectInfo,docEditor,showReminder,openRule,scanRules,toggleRule,removeRule,aoExport,aoCommit,aoHistory,importTemplate,trySample,exportIssues,applyImport,batchDetails,exportBatch,removeLedgerBatch,regenerateReport,copyReport,textReport,xlsxReport,viewDoc,monthJump,configReminder,exportChecklist,closeTools,resolveDeadline,finishReminder,toggleDoc,docFilter,groupDoc,openDoc,saveDocCopy,deleteDoc,health16,reconcile16,pin16,assign,deskHandle,deskTab,exportAudit,jump,logPage,protectDesk,source,task,apExport,apChange,fusionRiskTab,openSelfTest,exportTestTemplates,dropFile,clearImport,clearDocFile}
+ const calls={switchMode,startTrial,memberEdit,memberState,personTasks,tabAt,csv,edit,teamTasks,delegateTask,projectAt,act,agenda,go,fromMeeting,projectInfo,docEditor,showReminder,openRule,scanRules,toggleRule,removeRule,aoExport,aoCommit,aoHistory,importTemplate,trySample,exportIssues,applyImport,batchDetails,exportBatch,removeLedgerBatch,regenerateReport,copyReport,textReport,xlsxReport,viewDoc,monthJump,configReminder,exportChecklist,closeTools,resolveDeadline,finishReminder,toggleDoc,docFilter,groupDoc,openDoc,saveDocCopy,deleteDoc,health16,reconcile16,pin16,assign,deskHandle,deskTab,exportAudit,backToSource,jump,logPage,protectDesk,source,task,apExport,apChange,fusionRiskTab,openSelfTest,exportTestTemplates,dropFile,clearImport,clearDocFile}
  const click={
   'pop.close()':()=>$('pop').close(),
   'showArchive=!showArchive;render()':()=>{showArchive=!showArchive;render()},

@@ -6,16 +6,16 @@ const fusion=fs.readFileSync('fusion.js','utf8'),app=fs.readFileSync('app.js','u
 const events=fs.readFileSync('ui-events.js','utf8'),main=fs.readFileSync('main.cjs','utf8'),store=fs.readFileSync('store.cjs','utf8')
 
 // ===== 静态约束：版本、主题、导航、导入收口、嵌入源码一致 =====
-assert.equal(pkg.version,'2.0.0-beta.10')
+assert.equal(pkg.version,'2.0.0-beta.11')
 assert(pkg.scripts.test.includes('beta10-tests.cjs'))
-assert(store.includes("version='2.0.0-beta.10'"))
+assert(store.includes("version='2.0.0-beta.11'"))
 assert(main.includes('paths:()=>({app:app.getAppPath(),data:path.dirname(store.dbPath),version:app.getVersion()})'),'paths op')
 assert(main.includes("querySelector('#ntoday').click()")&&!main.includes("querySelector('#n1')"),'桌面冒烟导航按钮')
 assert(eng.includes(fs.readFileSync('finance.js','utf8')),'finance.js 嵌入不一致')
 assert(eng.includes(fs.readFileSync('input.js','utf8')),'input.js 嵌入不一致')
 
 // 统一蓝白主题、浅色侧栏、版本徽标
-assert(index.includes('v2.0.0-beta.10')&&index.includes('class=ver'))
+assert(index.includes('v2.0.0-beta.11')&&index.includes('class=ver'))
 assert(index.includes('/* Beta 10: blue-white unified theme + light sidebar */'))
 assert(/\n#side\{background:#fff;/.test(index),'浅色侧栏覆盖深蓝')
 assert(index.includes('#side button.on{background:#eff6ff;color:#1d4ed8;box-shadow:inset 3px 0 0 #2563eb'))
@@ -25,7 +25,7 @@ assert(index.includes('.file-card.error{')&&index.includes('.file-drop.dragging{
 // 12 个导航与旧 key 映射
 const navKeys=['home','risk','projects','contracts','progress','payments','assets','today','monthly','vault','import','backup']
 for(const k of navKeys)assert(fusion.includes("{k:'"+k+"'"),'nav '+k)
-assert(fusion.includes("const VERSION='2.0.0-beta.10'"))
+assert(fusion.includes("const VERSION='2.0.0-beta.11'"))
 assert(fusion.includes('旧入口请从桌面删除'))
 for(const old of ['today','monthly','vault','import','backup'])assert(fusion.includes("if(k==='"+old+"')return jump("),'jump '+old)
 
@@ -95,7 +95,7 @@ for(const demo of [true,false]){
  // 12 导航与版本
  const side=A.get('side').innerHTML
  for(const k of navKeys)assert(side.includes('id="n'+k+'"'),'侧栏 '+k)
- assert(side.includes('融合试用版 v2.0.0-beta.10')&&side.includes('旧入口请从桌面删除'))
+ assert(side.includes('融合试用版 v2.0.0-beta.11')&&side.includes('旧入口请从桌面删除'))
 
  // 首页 4 步向导、自测与示例库提示
  const home=()=>A.get('fh').innerHTML
@@ -118,6 +118,29 @@ for(const demo of [true,false]){
  }
  A.run("jump('home')");assert(home().includes('4 步开始使用'))
 
+ // Beta 11 shared navigation survives independent content containers.
+ for(const k of ['7','center','data','ao','7','center','7']){
+  A.run("jump('"+k+"')");flush()
+  const bar=A.get('sectionNav').innerHTML
+  for(const label of ['工作与财务表格','工程数据中心','安哥拉双表'])assert(bar.includes(label),k+' '+label)
+  assert.equal(A.run('fusionActiveKey()'),k)
+  assert.equal((bar.match(/aria-current="page"/g)||[]).length,1)
+ }
+ for(const k of ['1','0','2','3','4','6','8','9','5','audit','projects','suppliers','projectSuppliers','progress','documents','payments','payables','ap','assets','cip','transfer','assetChanges']){
+  A.run("jump('"+k+"')");flush()
+  assert.equal(A.run('fusionActiveKey()'),k)
+  assert(A.get('sectionNav').innerHTML.includes("jump('"+k+"')"))
+ }
+ A.run("jump('home')");flush()
+ A.run("jump('7');importState={name:'样例.xlsx',error:true};jump('center');jump('7')")
+ assert.equal(A.run('importState.name'),'样例.xlsx')
+ A.run("importState=null;jump('home')")
+ E.run(`openImportWizard('payments');IMPORT.entKey='projects';commitImport()`)
+ assert.match(E.run('lastInputIssues'),/目标已变化/)
+ E.run(`const w11=XLSX.utils.aoa_to_sheet([['金额'],[100]]);w11.A2.f='50+60'
+ IMPORT={wb:{SheetNames:['付款'],Sheets:{付款:w11}},sheet:0};selectSheet()`)
+ assert(!E.run('IMPORT.rows'))
+ assert.throws(()=>A.run("toRecord({cells:[{text:'¥10'},{text:'USD'},{text:'2026-11'},{text:'V1'},{text:'1'},{text:'2202'}]},1,{debit:0,currency:1,period:2,voucher:3,line:4,code:5},false)"),/币种不一致/)
  // 导入锁定弹窗与文件失败回显
  E.run("openImportWizard('projects')")
  assert.equal(E.run('IMPORT.locked'),true)

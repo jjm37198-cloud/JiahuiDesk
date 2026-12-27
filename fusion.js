@@ -3,7 +3,7 @@ const home=$('fh'),box=$('engineering'),side=$('side')
 const groups={'总览':{home:'综合首页',risk:'异常检查中心'},'个人工作':{0:'工作事项总览',1:'日常工作',2:'SAP 与项目协作',3:'团队管理'},'工程管理':{dashboard:'工程总览',projects:'项目档案',documents:'工程资料',progress:'进度监控',payments:'付款管理'},'财务核算':{ap:'应付账款分析',payables:'供应商应付比对',cip:'在建工程构成',transfer:'转固管理',assets:'固定资产',assetChanges:'资产变更记录'},'基础资料':{suppliers:'供应商',projectSuppliers:'项目供应商匹配',contracts:'合同台账'},'数据管理':{center:'数据中心',ao:'安哥拉双表核对',7:'工作与财务导入',data:'工程数据与导入'},'工作助手':{9:'月度检查',10:'固定资料库',6:'周期工作',8:'工作月报',4:'工作复盘',5:'数据备份',audit:'操作日志'}}
 const names=Object.assign({},...Object.values(groups)),icons=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M12 3 2 21h20zM12 9v5m0 2v2','M4 3h16v18H4zM7 8h10M7 12h10M7 16h6','M3 20V4m0 16h18M7 16V9m5 7V4m5 12v-5','M2 6h8l3 3h9v11H2z','M4 7h16l-4-4M20 17H4l4 4']
 Object.assign(names,{today:'日常工作待办',monthly:'月度检查与月报',vault:'固定资料库',import:'统一表格导入',backup:'数据备份与日志'})
-const VERSION='2.0.0-beta.10'
+const VERSION='2.0.0-beta.11'
 const navItems=[
  {k:'home',l:'工作台首页',g:'开始',i:0},{k:'risk',l:'异常与对账中心',g:'开始',i:1},
  {k:'projects',l:'项目与供应商',g:'业务台账',i:2},{k:'contracts',l:'合同台账',g:'业务台账',i:3},
@@ -28,6 +28,8 @@ function navOf(k){
  if(['5','audit','backup'].includes(k))return 'backup'
  return k==='home'?'home':'home'
 }
+let returnPoint=null
+let engineeringModal=false
 let frame,info,active='home',pending,issues=[],filter='all',routeToken=0
 let riskTab='issues',lastWizardStep=0
 let lastGroup=''
@@ -35,11 +37,28 @@ side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工
  const head=n.g!==lastGroup?'<small>'+n.g+'</small>':'';lastGroup=n.g
  return head+'<button id="n'+n.k+'" title="'+n.l+'" data-ui-click="jump(\''+n.k+'\')">'+icon(n.i)+n.l+'</button>'
 }).join('')+'<div class="version"><small>融合试用版 v'+VERSION+'</small><small>旧入口请从桌面删除</small></div>'
+const sections={
+ today:['1','0','2','3','6','4'],monthly:['9','8'],backup:['5','audit'],
+ import:['7','center','ao'],payments:['payments','payables','ap'],
+ projects:['projects','suppliers','projectSuppliers'],progress:['progress','documents'],
+ assets:['cip','transfer','assets','assetChanges']
+}
+const tabTitles={'7':'工作与财务表格',center:'工程数据中心',ao:'安哥拉双表','5':'备份与恢复'}
+function sectionNav(nav,k){
+ const bar=$('sectionNav'),items=sections[nav]||[]
+ if(!bar)return
+ const selected=k==='data'?'center':k
+ const back=returnPoint&&['projects','payments','progress','assets','contracts'].includes(nav)
+ bar.hidden=!items.length&&!back
+ bar.innerHTML=(back?'<button data-ui-click="backToSource()">← 返回'+(returnPoint.origin==='risk'?'异常列表':'工作台首页')+'</button>':'')+items.map(id=>'<button type="button" class="'+(id===selected?'on':'')+'" aria-current="'+(id===selected?'page':'false')+'" data-ui-click="jump(\''+id+'\')">'+(tabTitles[id]||names[id])+'</button>').join('')
+}
 function mark(k){
  active=String(k)
  const nav=navOf(active)
+ sectionNav(nav,active)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+nav))
- $('crumb').textContent=(demo?'示例库':'融合试用库')+' / '+(names[k]||'')
+ const parentTitle=sections[nav]?navItems.find(n=>n.k===nav)?.l:''
+ $('crumb').textContent=(demo?'示例库':'融合试用库')+' / '+(parentTitle?parentTitle+' / ':'')+(tabTitles[k]||names[k]||'')
  $('mode').textContent=demo?'返回个人库':'查看示例'
 }
 window.fusionActiveKey=()=>active
@@ -70,6 +89,9 @@ function jump(k,pid,record){
  if(k==='risk')riskTab='issues'
  k=String(k)
  if(!Object.hasOwn(names,k))return
+ if(page===7&&(aoBusy||importState?.working)&&active!==k){alert('正在读取表格，请等待读取完成再切换。');return}
+ if(engineeringModal&&!box.hidden){alert('请先保存或关闭当前工程窗口，再切换页面。');return}
+ if(['home','risk'].includes(k))returnPoint=null
  if(k==='today')return jump('1')
  if(k==='monthly')return jump('9')
  if(k==='vault')return jump('10')
@@ -77,9 +99,9 @@ function jump(k,pid,record){
  if(k==='backup')return jump('5')
  pending=null
  if(k==='center'){show(k);dataCenter()}
- else if(k==='7'){aoReset(false);go(7)}
+ else if(k==='7'){aoOpen=false;go(7)}
  else if(/^\d+$/.test(k))go(+k)
- else if(k==='ao'){go(7);aoReset(true);render()}
+ else if(k==='ao'){if(page!==7)go(7);aoOpen=true;render()}
  else if(k==='ap'){show(k);apView()}
  else if(k==='audit'){show(k);query='';pages=[0];logPage()}
  else if(k==='home'||k==='risk'){
@@ -92,6 +114,7 @@ function jump(k,pid,record){
  window.scrollTo(0,0)
 }
 window.fusionLoad=()=>{
+ engineeringModal=false;returnPoint=null
  apMode=apGroup=apQ=apCur=apStatus='';apPage=0;apSheets=[]
  info=null;pending=null
  frame=document.createElement('iframe')
@@ -105,7 +128,7 @@ window.fusionLoad=()=>{
 function evidenceDialog(items,source,onOk,onCancel){
  const modal=document.createElement('dialog');modal.style.cssText='max-width:620px;padding:24px;border:0;border-radius:16px'
  const warn=(items||[]).filter(x=>String(x).startsWith('复核预警'))
- modal.innerHTML='<h2>累计异常复核</h2><p>来源：'+esc(source||'工程保存')+'。以下预警必须填写复核原因后才能保存：</p><ul style="max-height:180px;overflow:auto">'+warn.slice(0,20).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><form><label>复核原因（必填）<input type="text" required maxlength="240" style="width:100%" placeholder="例如：核对合同补充协议、发票原件后确认"></label><label>凭证/依据编号（选填）<input type="text" maxlength="120" style="width:100%"></label><p><button type="button">取消</button> <button class="primary" type="submit">确认并保存</button></p></form>'
+ modal.innerHTML='<h2>累计异常复核</h2><p>来源：'+esc(source||'工程保存')+'。以下预警必须填写复核原因后才能保存：</p><ul style="max-height:180px;overflow:auto">'+warn.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><form><label>复核原因（必填）<input type="text" required maxlength="240" style="width:100%" placeholder="例如：核对合同补充协议、发票原件后确认"></label><label>凭证/依据编号（选填）<input type="text" maxlength="120" style="width:100%"></label><p><button type="button">取消</button> <button class="primary" type="submit">确认并保存</button></p></form>'
  let done=false
  document.body.appendChild(modal);modal.onclose=()=>{modal.remove();if(!done&&onCancel)onCancel()}
  modal.querySelector('form').onsubmit=e=>{
@@ -118,6 +141,7 @@ function evidenceDialog(items,source,onOk,onCancel){
 addEventListener('message',event=>{
  if(event.source!==frame.contentWindow||!event.data)return
  const m=event.data
+ if(m.action==='modal'){engineeringModal=!!m.open;return}
  if(m.action==='start')return frame.contentWindow.postMessage({action:'init',db:engineering,demo,smoke:desk('testing')},'*')
  if(m.action==='route'){if(!box.hidden&&Object.hasOwn(names,m.view)&&(!pending||m.view===pending.view)){mark(m.view);pending=null}return}
  if(m.action==='commit'){
@@ -136,7 +160,11 @@ addEventListener('message',event=>{
   }
   if(!demo){
    let check=null
-   try{check=desk('checkReview',key(),stateJSON(),m.source)}catch{}
+   try{check=desk('checkReview',key(),stateJSON(),m.source);if(!check||!Array.isArray(check.items))throw Error('未收到校验结果')}catch(err){
+    engineering=previous;alert('复核检查失败，未保存。'+err.message)
+    if(m.receipt)reply(false);else {fusionLoad();jump('home')}
+    return
+   }
    if(check&&check.evidenceRequired)return evidenceDialog(check.items,m.source,finish,()=>{engineering=previous;reply(false)})
   }
   finish()
@@ -203,7 +231,26 @@ function exportAudit(){
 Object.assign(window,{logPage,exportAudit})
 
 function task(i){jump(0);edit(i)}
-function source(i){const v=issues[i];jump(v.view,v.pid,v.record)}
+function source(i){
+ const v=issues[i]
+ if(!v)return
+ const origin=active
+ const state={origin,filter,riskTab,queue,scroll:window.scrollY||0}
+ jump(v.view,v.pid,v.record)
+ if(active===v.view&&['risk','home'].includes(origin)){
+  returnPoint=state
+  mark(active)
+ }
+}
+function backToSource(){
+ if(!returnPoint)return
+ const old=returnPoint
+ jump(old.origin)
+ if(active!==old.origin)return
+ returnPoint=null
+ filter=old.filter;riskTab=old.riskTab;queue=old.queue
+ summary(active);mark(active);window.scrollTo(0,old.scroll)
+}
 function assign(i){
  const v=issues[i],n=data.findIndex(t=>t.fusionId===v.key&&!t.done)
  jump(1)
@@ -457,7 +504,7 @@ function exportTestTemplates(){
  if(frame&&frame.contentWindow)frame.contentWindow.postMessage({action:'exportAllTemplates'},'*')
  else alert('工程页尚未加载，请稍后重试。')
 }
-Object.assign(window,{jump,source,task,assign,summary,changeRisk(v){filter=v},fusionRiskTab,openSelfTest,exportTestTemplates})
+Object.assign(window,{backToSource,jump,source,task,assign,summary,changeRisk(v){filter=v},fusionRiskTab,openSelfTest,exportTestTemplates})
 window.fusionCheck=async()=>{
  if(!desk('testing'))return;const until=Date.now()+14000
  const wait=async fn=>{while(!fn()){if(Date.now()>until)throw Error('融合检查超时');await new Promise(r=>setTimeout(r,80))}}

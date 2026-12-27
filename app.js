@@ -148,6 +148,8 @@ function syncProject(){
  if(!names.includes(selectedProject))selectedProject=names[0]
 }
 function go(i){
+ if(i!==page&&page===7&&(aoBusy||importState?.working)){alert('请等待读取完成再切换');return}
+ if(i!==page&&page===7&&(importState||(!aoRead&&aoPair.some(Boolean)))&&!confirm('离开将清除尚未提交的表格，确定离开？'))return
  if(i===9){checkMonth=day().slice(0,7);checkTab=0;checkPerson='';checkModule=''}
  if(i===10){vaultType='';vaultSearch='';vaultStar=false}
  if(i!==page){aoReset();importToken++;importState=null;importMessage='';importFail=''}
@@ -509,7 +511,7 @@ function render(){
  const create=page>=4||page===3?'':plus(page===0?'新建事项':newNames[currentModule()],'edit()',page===0||page===1?'primary':'')
  const hints=[new Date().toLocaleDateString('zh-CN',{dateStyle:'full'}),'按业务类型录入和核对财务明细','选择项目，跟进任务和阶段成果','维护分工，记录考评与检查结果','按完成日期回顾工作和下一步计划','管理本机快照与导出文件','设置重复规则，自动安排例行工作','将工作事项、凭证明细和科目余额分别归集','选择月份，生成可编辑的主管工作总结','按截止月份检查工作，跟进未完成事项','集中查阅制度、模板、操作手册和常用链接']
  $('app').innerHTML='<div class="row heading"><div><h1>'+(page===0?'佳慧个人工作台':pages[page])+'</h1><small>'+hints[page]+(demo?'　·　示例数据':'')+'</small></div><div class="row push">'+(draft?button('继续草稿','edit(null,true)'):'')+shortcut+create+'</div></div>'
- if(typeof appTabs==='function')$('app').innerHTML+=appTabs(page)
+ if(typeof fusionActiveKey!=='function'&&typeof appTabs==='function')$('app').innerHTML+=appTabs(page)
  if(page===5)return backup()
  if(page>=6){$('app').innerHTML+=[cyclesView,importView,monthlyView,checkView,vaultView][page-6]();return}
  $('app').innerHTML+=[dashboard,dailyView,projectsView,teamView,reviewView][page]()
@@ -837,6 +839,8 @@ function toRecord(row,kind,map,from1904=false){
  for(const k of required14[kind])if(!t[k])throw Error('缺少'+labels14[k])
  if(kind||t.book||t.actual){
   t.currency=DataInput.currency(t.currency)
+  if(t.currency!=='CNY'&&moneyKeys.some(k=>/^[¥￥]/.test(String(row.cells[map[k]]?.text||'').trim())))
+   throw Error('金额含人民币符号，与币种不一致，请核对源表')
   if(!['USD','CNY','EUR','AOA'].includes(t.currency))throw Error('币种缺失或不支持，请人工复核')
  }
  if(kind>0){
@@ -943,9 +947,10 @@ function faultTable(){
  if(!aoResult.length)return ''
  return '<h3>逐行异常 · '+aoFaults.length+' 处</h3><p>同末级科目、供应商、币种按源行顺序计算，借正贷负。上行表内余额加借减贷，首行无期初时参考余额表期初。原币与宽扎分别核对。逆序或重复期初请先检查原表。最多预览 100 处。</p>'+(aoFaults.length?'<div class=scroll><table style="white-space:nowrap">'+[rowHead,...aoFaults.slice(0,100)].map((r,j)=>'<tr>'+r.map(x=>j?'<td>'+esc(x)+'</td>':'<th>'+esc(x)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')
 }
-let aoOpen=false,aoPair=[],aoResult=[],aoMsg='',aoRead=false,aoEpoch=0,aoFail=[null,null]
+let aoBusy=false,aoOpen=false,aoPair=[],aoResult=[],aoMsg='',aoRead=false,aoEpoch=0,aoFail=[null,null]
 const aoHead=['末级科目','供应商','币种','口径','结果','表内期初','累计借方','累计贷方','表内期末','明细期初','明细借方','明细贷方','借方差额','贷方差额']
 function aoReset(open=false){
+ aoBusy=false
  aoEpoch++;aoOpen=open;aoPair=[];aoResult=[];aoMsg='';aoRead=false;aoFail=[null,null]
 }
 function aoPreview(){
@@ -957,6 +962,7 @@ async function aoFile(k,file){
  if(!file)return
  if(!/\.xlsx$/i.test(file.name)){aoPair[k]=null;aoFail[k]={name:file.name,error:'请选择 xlsx 文件'};aoMsg='';render();return}
  if(aoRead)aoReset(true)
+ aoBusy=true
  const token=++aoEpoch
  aoPair[k]=null;aoResult=[];aoFail=[null,null];aoMsg='正在检查 '+file.name;render()
  try{
@@ -967,7 +973,7 @@ async function aoFile(k,file){
  aoPair[k]={...item,name:file.name,sheet:w.names[0],kind:2-k,aoa:true,count:item.records.length}
  aoFail[k]=null;aoMsg='';aoPreview()
  }catch(e){if(token!==aoEpoch)return;aoPair[k]=null;aoFail[k]={name:file.name,error:e.message};aoMsg=''}
- render()
+ aoBusy=false;render()
 }
 function aoHistory(i){
  const b=batches[i];aoReset(true)
@@ -1631,7 +1637,7 @@ function storagePanel(){
  try{
   const x=desk('stats')
   let paths=null;try{paths=desk('paths')}catch{}
-  const pathInfo=paths?'<div class="callout" style="overflow-wrap:anywhere"><b>当前版本 v'+esc(paths.version||'2.0.0-beta.10')+'</b><br>程序目录：'+esc(paths.app||'—')+'<br>数据目录：'+esc(paths.data||'—')+'<br><small>如桌面仍有旧版本入口，请删除旧快捷方式，只保留 v2.0.0-beta.10 新入口；旧数据目录不要手动删除。</small></div>':''
+  const pathInfo=paths?'<div class="callout" style="overflow-wrap:anywhere"><b>当前版本 v'+esc(paths.version||'2.0.0-beta.11')+'</b><br>程序目录：'+esc(paths.app||'—')+'<br>数据目录：'+esc(paths.data||'—')+'<br><small>如桌面仍有旧版本入口，请删除旧快捷方式，只保留 v2.0.0-beta.11 新入口；旧数据目录不要手动删除。</small></div>':''
   const warning=x.over?'受保护的恢复点超过自动配额，需调整配额。':x.free<5368709120?'剩余空间不足 5 GB，建议尽快腾出空间。':x.free<10737418240?'剩余空间不足 10 GB，请关注容量。':''
   let upgradeNote=''
   try{const u=desk('upgradeDiff');if(u&&u.diff)upgradeNote='<p class="muted">版本升级基线对比（'+esc(u.from||'legacy')+' → '+esc(u.to)+'）：'+(u.diff.hasChanges?'数量变化 '+u.diff.countChanges+' 项，金额变化 '+u.diff.amountChanges+' 项。':'数量与金额未发现变化。')+'</p>'}catch{}

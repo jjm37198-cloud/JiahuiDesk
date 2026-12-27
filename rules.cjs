@@ -95,16 +95,35 @@ function warnings(next={},prev={}){
  const fxSpec=[['payments','payDate','fxRate'],['contracts','signDate','fxRate'],['cip','occDate','fxRate'],['progress','month','fxRate']]
  for(const [entity,dateKey,rateKey] of fxSpec){
   if(!changedAny(entity))continue
-  const all=list(next[entity]).filter(r=>present(r.currency)&&r.currency!=='AOA'&&num(r[rateKey])>0)
-  const prevMap=new Map(list(prev[entity]).map(r=>[r.id,r]))
-  for(const r of all){
-   if(JSON.stringify(prevMap.get(r.id))===JSON.stringify(r))continue
-   const rate=num(r[rateKey]),date=norm(r[dateKey]||''),
-    refs=all.filter(x=>x.id!==r.id&&x.currency===r.currency&&num(x[rateKey])>0)
-   if(!refs.length)continue
-   refs.sort((a,b)=>norm(b[dateKey]||'').localeCompare(norm(a[dateKey]||'')))
-   const ref=refs[0],base=num(ref[rateKey])
-   if(base>0&&(rate>base*1.2||rate<base*0.8))out.push('复核预警 · 汇率偏离 · '+entity+' '+r.id+' 汇率 '+r[rateKey]+' 偏离同币种最近汇率 '+ref[rateKey]+' 超过 20%')
+  const previous=new Map(list(prev[entity]).map(r=>[r.id,r]))
+  const groups=new Map()
+  for(const r of list(next[entity])){
+   if(!present(r.currency)||r.currency==='AOA'||!present(r[rateKey]))continue
+   const date=norm(r[dateKey])
+   const rate=Finance.fixed(r[rateKey],10)
+   if(!groups.has(r.currency))groups.set(r.currency,[])
+   groups.get(r.currency).push({r,date,rate})
+  }
+  for(const group of groups.values()){
+   group.sort((a,b)=>a.date.localeCompare(b.date)||String(a.r.id).localeCompare(String(b.r.id)))
+   let prior=null
+   for(let i=0,j;i<group.length;i=j){
+    j=i+1
+    while(j<group.length&&group[j].date===group[i].date)j++
+    const day=group.slice(i,j),first=day[0]
+    const conflict=day.some(x=>x.rate!==first.rate)
+    for(const {r,date,rate} of day){
+     if(JSON.stringify(previous.get(r.id))===JSON.stringify(r))continue
+     const warn=(type,reason)=>out.push('复核预警 · '+type+' · '+entity+' '+reason+' · '+r.id)
+     if(!date||rate<=0n)warn('汇率待核','缺少有效日期或汇率')
+     else if(conflict)warn('汇率待核',date+' 同期存在多个汇率')
+     else if(prior?.conflict)warn('汇率待核','上一参考期间汇率有分歧')
+     else if(!prior&&day.length===1)warn('汇率待核','缺少历史参照')
+     else if(prior&&(rate*5n>prior.rate*6n||rate*5n<prior.rate*4n))
+      warn('汇率偏离',r[rateKey]+' 偏离 '+prior.date+' 汇率 '+prior.r[rateKey]+' 超过 20%')
+    }
+    if(first.date&&first.rate>0n)prior={...first,conflict}
+   }
   }
  }
  return [...new Set(out)]

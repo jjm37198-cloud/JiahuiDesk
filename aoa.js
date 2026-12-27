@@ -145,6 +145,9 @@ function verify(t,i){
    if(money(raw[j+h])!==(n<0n&&['open','close'].includes(k)?-n:n))throw Error('原始行与金额不一致，请人工复核第 '+t.line+' 行')
   }
  }
+ const codes=[raw[i?8:5],raw[i?7:3]].filter(Boolean)
+ if(!codes.length||codes.some(x=>currencies.find(a=>a.includes(String(x).toUpperCase()))?.[1]!==t.currency))
+  throw Error('原始币种不一致，请人工复核第 '+t.line+' 行')
  if(raw[i?5:1]!==t.code||raw[i?9:10]!==t.vendor)throw Error('原始科目或供应商不一致，请人工复核')
 }
 return {parse,reconcile,sample,money,fmt,verify}

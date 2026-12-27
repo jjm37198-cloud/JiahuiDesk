@@ -107,7 +107,7 @@ function fieldDiff(a,b){
  return out
 }
 class Store{
- constructor(root,version='2.0.0-beta.10'){
+ constructor(root,version='2.0.0-beta.11'){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -195,7 +195,7 @@ class Store{
   const baseline=this.get(k)||'{}',prev=JSON.parse(baseline)
   const locked=k==='deskV1'?this.lockedPeriods():[]
   if(restore&&locked.length)gate.checkLocked(next,prev,locked)
-  gate.validate(next,restore?{}:prev,locked)
+  gate.validate(next,restore?{}:prev,restore?[]:locked)
   const review=this.review&&k==='deskV1'?gate.changes(next,prev,source):[]
   let reviewEvidence=null
   if(review.length){
@@ -204,7 +204,7 @@ class Store{
    if(Rules.evidenceRequired(review)){
     const base=decision&&typeof decision==='object'?decision:{}
     const supplied=evidence&&typeof evidence==='object'?evidence:{}
-    const reason=String(supplied.reason??base.reason??'').trim()
+    const reason=String(supplied.reason??base.reason??restore?.reason??'').trim()
     if(!reason)throw Error('复核预警需填写复核依据，原数据未变')
     const warn=review.filter(x=>x.startsWith('复核预警 · ')),types=[],ids=[]
     for(const line of warn){
@@ -218,6 +218,7 @@ class Store{
   }
   db.exec('BEGIN IMMEDIATE')
   try{
+   if(k==='deskV1'&&JSON.stringify(locked)!==JSON.stringify(this.lockedPeriods()))throw Error('会计期间锁定状态已变化，请重新复核')
    if(!restore&&(this.get(k)||'{}')!==baseline)throw Error('复核期间数据已变化，请重新核对')
    if(restore && (!restore.currentHash||hashFile(this.get(k))!==restore.currentHash))throw Error('当前数据已变化，请重新预检')
    const old=db.prepare('SELECT hash,length(content) AS size FROM vault WHERE space=?').all(k)
@@ -250,7 +251,7 @@ class Store{
   if(!PERIOD.test(period))throw Error('会计期间格式应为 YYYY-MM')
   if(typeof reason!=='string'||!reason.trim())throw Error('请填写锁定原因')
   const cur=JSON.parse(this.get('deskV1')||'{}')
-  gate.validate(cur,{},this.lockedPeriods())
+  gate.validate(cur)
   const rec=Finance.reconcile(cur.engineering||{},cur)
   if(!rec.ok)throw Error('财务对账存在 '+rec.summary.failedCount+' 项差异，不能锁定会计期间')
   this.db.prepare('INSERT OR REPLACE INTO period_lock VALUES(?,?,?)').run(period,reason.trim().slice(0,200),new Date().toISOString())
@@ -419,6 +420,7 @@ class Store{
  }
  const current=this.get('deskV1')
  const previous=JSON.parse(current),losses=[]
+ gate.checkLocked(input,previous,this.lockedPeriods())
  const labels={projects:'项目',contracts:'合同',payments:'付款',payables:'应付',progress:'进度',cip:'在建工程',assets:'资产',transfers:'转固',allocations:'核销',suppliers:'供应商',projectSuppliers:'项目供应商',documents:'工程资料',assetChanges:'资产变更'}
  for(const [key,label] of Object.entries(labels)){
   const count=previous.engineering?.[key]?.length||0

@@ -261,6 +261,7 @@ if(!demo){
  const A=mock(),E=mock(),events=[],listeners=new Map()
  let fail=true,writes=0
  A.desk=(op,k)=>{if(op==='read')return k==='personal'?'1':null
+  if(op==='checkReview')return {items:[],evidenceRequired:false}
   if(op==='write'){if(fail)throw Error('database is locked');writes++}
   if(op==='info')return {items:[]}
   if(op==='safety')return {stats:{db:1,auto:1,full:1,free:100}}

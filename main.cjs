@@ -23,12 +23,18 @@ app.whenReady().then(async()=>{
 
  if(!smoke)store.review=(items,source)=>{
   const warn=items.filter(x=>String(x).startsWith('复核预警'))
+  const extra=items.filter(x=>/^(复核预警|疑似重复)/.test(x))
+  for(let i=0;i<extra.length;i+=8){
+   if(dialog.showMessageBoxSync(win,{type:'warning',title:'逐页复核',
+    message:'请核查异常 '+(i+1)+'–'+Math.min(i+8,extra.length)+' / '+extra.length,
+    detail:extra.slice(i,i+8).join('\n'),buttons:['取消','本页已核对'],defaultId:0,cancelId:0})!==1)return false
+  }
   const ok=dialog.showMessageBoxSync(win,{
    type:'warning',title:'财务数据复核',message:source+' · '+items.length+' 项复核'+(items.some(x=>x.startsWith('疑似重复'))?'（含疑似重复，请先核实）':''),
    detail:items.slice(0,6).map(s=>s.slice(0,120)).join('\n')+(items.length>6?'\n其余 '+(items.length-6)+' 项请返回预览核查。':'')+'\n请核对来源、金额、币种、合同及批次范围。未核对请取消。',
    buttons:['取消，返回检查','我已核对，确认保存'],defaultId:0,cancelId:0
   })===1
-  return ok?{ok:true,reason:warn.length?'界面复核确认：已核对 '+warn.length+' 项累计预警':''}:false
+  return ok
   }
  const pendingReview=store.inspection('deskV1')
  if(pendingReview&&!smoke)dialog.showErrorBox('历史数据需复核',pendingReview+'。请先备份并修正，复核前请勿使用相关统计。')
