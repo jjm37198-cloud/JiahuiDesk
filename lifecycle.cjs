@@ -4,7 +4,7 @@ const {identity}=require('./profile.cjs')
 function verify(pkg){
  const b=pkg.build
  if(b?.nsis?.deleteAppDataOnUninstall!==false||b.nsis.perMachine!==false||b.nsis.oneClick!==true||
-    b.appId!==identity.appId||b.win?.executableName!==identity.exe||b.nsis.createDesktopShortcut!=="always"||pkg.name!=='jm-accounting-desk'||b.productName!==identity.product||b.nsis.script||b.nsis.include!=='preserve.nsh')
+    b.appId!==identity.appId||b.win?.executableName!==identity.exe||b.nsis.createDesktopShortcut!==true||pkg.name!=='jm-accounting-desk'||b.productName!==identity.product||b.nsis.script||b.nsis.include!=='preserve.nsh')
   throw Error('安装身份或卸载保留策略发生变化，停止构建，请复核升级路径')
 }
 function physical(file){

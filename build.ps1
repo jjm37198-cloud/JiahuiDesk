@@ -56,11 +56,19 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-host
     $desktops = @('DesktopDirectory','CommonDesktopDirectory') | ForEach-Object { [Environment]::GetFolderPath($_) } | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object -Unique
     $links = @(foreach ($folder in $desktops) { Get-ChildItem -LiteralPath $folder -Filter '*.lnk' -Force })
     $ws = New-Object -ComObject WScript.Shell
-    $entry = @($links | Where-Object { $ws.CreateShortcut($_.FullName).TargetPath -eq $installed })
-    if ($entry.Count -ne 1) {
-      foreach ($link in $links) { Write-Output "$($link.Name) -> $($ws.CreateShortcut($link.FullName).TargetPath)" }
-      throw "Expected one desktop shortcut to $installed, found $($entry.Count)"
+    # WScript.Shell may return an empty target for Unicode link names on English Windows.
+    $probe = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N') + '.lnk')
+    try {
+      $entry = @(foreach ($link in $links) {
+        Copy-Item -LiteralPath $link.FullName -Destination $probe -Force
+        $target = $ws.CreateShortcut($probe).TargetPath
+        if ($target -eq $installed) { $link }
+        elseif ($link.Name -like '*佳慧*') { throw "Unexpected shortcut target $target for $($link.Name)" }
+      })
+    } finally {
+      Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
     }
+    if ($entry.Count -ne 1) { throw "Expected one desktop shortcut to $installed, found $($entry.Count)" }
     Write-Output 'PASS one desktop shortcut to the installed app'
     Test-DeskFixture verify
   }

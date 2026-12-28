@@ -80,7 +80,7 @@
       "include": "preserve.nsh",
       "perMachine": false,
       "deleteAppDataOnUninstall": false,
-      "createDesktopShortcut": "always"
+      "createDesktopShortcut": true
     }
   }
 }
