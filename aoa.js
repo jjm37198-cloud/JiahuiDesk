@@ -1,6 +1,6 @@
 const Angola=(()=>{
 const templates=[[["","","","","","","","","","","","","","","","","","","","","","","","","","","","页号： 1/1"],["","","","","","","","","","","","","发生额及余额表","","",""],["","","","","","","","","","","","","","期间： 2026-01～2026-11","","","","","","","","","","","","","","本币名称：宽扎"],["","会计科目末级","","原币","","","客户","","供应商","","银行","","银行账号","","在建工程项目","","机器设备项目","","期初余额","","","本期借方","","本期贷方","","期末余额","",""],["","编码","名称","编码","","名称","编码","名称","编码","名称","编码","名称","编码","名称","编码","名称","编码","名称","方向","原币","本币","原币","本币","原币","本币","方向","原币","本币"]],[["","","","","","","","","","","","","","","","","","","","","","页号： 1/1"],["","","","","","","","","","明细账","","","","",""],["","","","","","","","","","","原币名称：宽扎",""],["","","","","","","","","","","期间: 2026-01～2026-11","","",""],["","","","","","","","","","","","","","","","","","","","","","本币名称:宽扎"],["","2026年","","会计科目1级","","会计科目末级","","原币","","供应商","摘要","凭证类型","","凭证号","单价","借方","","贷方","","余额","",""],["","月","日","编码","名称","编码","名称","编码","名称","名称","","","","","","原币","本币","原币","本币","方向","原币","本币"]]]
-const currencies=[['美元','USD'],['人民币','CNY','RMB'],['欧元','EUR'],['宽扎','AOA','宽扎币','安哥拉宽扎','KZ']]
+const currencies=[['美元','USD','C009'],['人民币','CNY','RMB','C001'],['欧元','EUR','C005'],['宽扎','AOA','宽扎币','安哥拉宽扎','KZ','C019']]
 function money(s){
  if(!s)return 0n
  const m=/^([+-]?)(\d{1,30}|\d{1,3}(?:,\d{3}){1,9})(?:\.(\d{1,10}))?$/.exec(s)
@@ -88,10 +88,51 @@ function datedCredits(records,end){
  }
  return map
 }
+// U9 monthly reports have two header rows and a variable left print margin.
+const u9Head=[
+ ['会计科目1级','','会计科目末级','','原币','','供应商','会计年度','会计期间','','摘要','凭证类型','凭证号','单价','借方','','贷方','','余额','',''],
+ ['编码','名称','编码','名称','编码','名称','名称','','','','','','','','原币','本币','原币','本币','方向','原币','本币']
+]
+function layoutOf(raw,ix,k){
+ const header=raw[ix],monthly=k&&header.includes('会计年度')&&header.includes('会计期间')
+ if(k&&!monthly)return null
+ const offset=header.indexOf(monthly?'会计科目1级':'会计科目末级')
+ const expected=monthly?u9Head:templates[0].slice(-2).map(r=>r.slice(1))
+ if(offset<0||header.slice(0,offset).some(Boolean))throw Error('请核对 U9 报表左侧列')
+ for(const [j,row] of expected.entries()){
+  const line=raw[ix+j]||[]
+  if(line.slice(0,offset).some(Boolean)||line.slice(offset+row.length).some(Boolean))throw Error('U9 表头存在未识别列，请人工复核')
+  row.forEach((name,i)=>{
+   if((line[offset+i]||'').replace(/\s/g,'')!==name)throw Error('U9 表头第 '+(offset+i+1)+' 列应为 '+(name||'空列'))
+  })
+ }
+ return {offset,monthly:!!monthly}
+}
+function u9Row(original,k,layout){
+ const {offset,monthly}=layout
+ if(!Number.isInteger(offset)||offset<0||offset>511||monthly!==!!k||!Array.isArray(original))throw Error('U9 原始列信息无效')
+ const a=original.slice(offset)
+ if(original.slice(0,offset).some(Boolean)||a.slice(k?21:27).some(Boolean))throw Error('存在未识别的数据列，请复核')
+ if(!k)return ['',...a]
+ if(a[9])throw Error('会计期间后存在未知列，请复核')
+ return [a[7]||'',a[8]||'','',...a.slice(0,7),a[10]||'',a[11]||'','',...a.slice(12)]
+}
+function u9Skip(r,k,parents){
+ if(k){
+  if(/^(核算单位|账簿)[:：]/.test((r[3]||'').replace(/\s/g,''))&&r.filter(Boolean).length===1)return true
+  if(/^(当前合计|当前累计|本期合计|本年累计|本月合计|本页合计|合计|总计|小计)$/.test(r[10])&&!r[13]&&!r[11]&&!r[9])return true
+ }else if(parents.has(r[1])&&!r[9]&&!r[10]&&!r[3]&&!r[5])return true
+ return false
+}
+function monthDate(r,start,end){
+ const value=r[0]+'-'+String(r[1]).padStart(2,'0')
+ if(!/^\d{4}-(0[1-9]|1[012])$/.test(value)||value<start||value>end)throw Error('会计年度或会计期间无效、超出报表范围')
+ return value
+}
 function parse(rows,k,manual){
  const raw=rows.map(r=>Array.from(r.cells,c=>c?.text||''))
  const ix=raw.findIndex(r=>r.includes('会计科目末级')&&r.includes('原币'))
- let start,end,first
+ let start,end,first,layout
  if(manual){
   if(ix>=0)throw Error('检测到 U9 表头，请按标准双表导入')
   if(manual.base!=='AOA'||manual.confirmed!==true)throw Error('请人工复核列、期间和本位币')
@@ -106,7 +147,8 @@ function parse(rows,k,manual){
   ;[,start,end]=period;range(start,end)
   if(!/本币名称[:：](宽扎|AOA)/i.test(meta))throw Error('本币名称须为宽扎或 AOA')
   const head=templates[k].slice(-2)
-  for(let j=0;j<2;j++)head[j].forEach((s,i)=>{
+  layout=layoutOf(raw,ix,k)
+  if(!layout)for(let j=0;j<2;j++)head[j].forEach((s,i)=>{
    const v=(raw[ix+j]?.[i]||'').replace(/\s/g,'')
    if(k&&!j&&i===1&&s==='2026年'&&start.slice(0,4)!==end.slice(0,4)&&['',end.slice(0,4)+'年'].includes(v))return
    if((k&&!j&&i===0&&v==='年')||(k&&j&&i===0&&v==='年'))return
@@ -115,30 +157,36 @@ function parse(rows,k,manual){
   first=ix+2
  }
  if(rows.length-first>50000)throw Error('数据超过 5 万行')
+ const parents=new Set()
+ if(layout&&!k)for(const row of raw.slice(first)){
+  const code=row[layout.offset]||''
+  if(/^(1123|2202|2241)\d/.test(code))parents.add(code.slice(0,4))
+ }
  let records=[],skipped=0
  for(let p=first;p<rows.length;p++){
  const line=String(rows[p].number)
  try{
- const r=manual?manualRow(raw[p],k,manual):raw[p]
+ const r=manual?manualRow(raw[p],k,manual):layout?u9Row(raw[p],k,layout):raw[p]
  if(rows[p].cells.some(c=>c?.error||c?.formula))throw Error('请先将公式或错误单元格转成有效数值')
  const code=r[k?5:1],vendor=r[k?9:10]||'',summary=k?r[10]||'':''
- if(!manual&&[r[1],r[2],summary].some(x=>/^(?:本月合计|本年累计|本期合计|本页合计|合计|总计|小计)$/.test(x))&&(!code||!k&&!/^\d/.test(code)||k&&!r[13])){skipped++;continue}
+ if(layout&&u9Skip(r,k,parents)){skipped++;continue}
+ if(!manual&&!layout&&[r[1],r[2],summary].some(x=>/^(?:本月合计|本年累计|本期合计|本页合计|合计|总计|小计)$/.test(x))&&(!code||!k&&!/^\d/.test(code)||k&&!r[13])){skipped++;continue}
  if(manual&&!/^(2202|2241|1123)/.test(code))throw Error('无表头文件仅接受 2202、2241、1123，请先筛选并复核')
- if(manual&&k&&!isOpening(summary)&&!r[13])throw Error('明细缺少凭证号，请人工复核')
  if(!code)throw Error('缺少末级科目编码')
  if(!/^(2202|2241|1123)/.test(code)&&!(k&&/^(2202|2241|1123)$/.test(r[3]))){skipped++;continue}
- if(!vendor)throw Error('缺少供应商名称')
+ if(!vendor)throw Error('缺少供应商名称，请检查是否使用了脱敏副本')
+ if((manual||layout)&&k&&!isOpening(summary)&&!r[13])throw Error('明细缺少凭证号，请人工复核')
  const cur=[r[k?8:5],r[k?7:3]].map(x=>currencies.find(a=>a.includes(x?.toUpperCase()))?.[1])
  if([r[k?8:5],r[k?7:3]].some((v,i)=>v&&!cur[i]))throw Error('币种编码或名称未识别，请人工复核：'+[r[k?7:3],r[k?8:5]].join(' / '))
  if(!cur.some(Boolean)||cur[0]&&cur[1]&&cur[0]!==cur[1])throw Error('原币不支持或编码与名称冲突')
  const opening=k&&isOpening(summary)
- const date=k&&!opening?sourceDate(r,start,end):''
+ const date=k&&!opening?(layout?monthDate:sourceDate)(r,start,end):''
  const rec={period:end,code,account:r[k?6:2]||'',vendor,currency:cur[0]||cur[1],line,summary,date,voucher:k?r[13]||'':'',type:k?r[11]||'':'',source:JSON.stringify(r)}
  if(opening){
   const y=carryYear(r,start,end)
   if(y)rec.carry=y
  }
- if(manual)rec.original=JSON.stringify(raw[p])
+ if(manual||layout)rec.original=JSON.stringify(raw[p])
  function balance(i,key){
  const dir=r[i],a=money(r[i+1]),b=money(r[i+2])
  if(!['借','贷','平'].includes(dir)||dir==='平'&&(a||b))throw Error('余额方向须为借、贷、平，平的金额须为零')
@@ -155,13 +203,14 @@ function parse(rows,k,manual){
  }catch(e){throw Error('第 '+line+' 行 · '+e.message)}
  }
  if(!records.length)throw Error('未找到 2202、2241、1123 的有效记录，请检查是否为空模板')
- return {records,start,end,skipped,...(manual?{manual}:{})}
+ return {records,start,end,skipped,...(manual?{manual}:layout?{layout}:{})}
 }
 function review(t,i){
  const issues=[]
  const raw=t.source?JSON.parse(t.source):null
  if(!currencies.some(a=>a[1]===t.currency))issues.push('币种未知')
  if(raw){
+  if(t.original&&['借','贷'].includes(raw[i?19:25])&&(!raw[i?20:26]||!raw[i?21:27]))issues.push('余额金额缺失，请核实原币和本币，零值请明确填 0')
   for(const j of i?[7,8]:[3,5])if(raw[j]&&!currencies.some(a=>a[1]===t.currency&&a.includes(String(raw[j]).toUpperCase())))issues.push('源币种待复核')
  }
  for(const [k,j] of (i?[['dr',15],['cr',17],['close',20]]:[['open',19],['dr',21],['cr',23],['close',26]])){
@@ -198,8 +247,8 @@ function reconcile(b,l,exceptions=[]){
   const previous=a.running
   let reason='',expected=previous+debit-credit
   if(t.carry){
-   const jan=t.carry+'-01-01'
-   if(a.date&&a.date>=jan||a.lastCarry===t.carry)reason='年度结转顺序错误或重复'
+   const jan=t.carry+'-01'
+   if(a.date&&a.date.slice(0,7)>=jan||a.lastCarry===t.carry)reason='年度结转顺序错误或重复'
    if(actual!==previous)reason='年度结转与上期余额不符'
    a.lastCarry=t.carry
    a.date=jan
@@ -254,6 +303,6 @@ function verify(t,i){
   throw Error('原始币种不一致，请人工复核第 '+t.line+' 行')
  if(raw[i?5:1]!==t.code||raw[i?9:10]!==t.vendor)throw Error('原始科目或供应商不一致，请人工复核')
 }
-return {carryYear,bands,datedCredits,manualFields,checkMap,manualRow,range,startOf,sourceDate,isOpening,parse,reconcile,sample,money,fmt,verify}
+return {u9Row,monthDate,carryYear,bands,datedCredits,manualFields,checkMap,manualRow,range,startOf,sourceDate,isOpening,parse,reconcile,sample,money,fmt,verify}
 })()
 if(typeof module!=='undefined')module.exports=Angola

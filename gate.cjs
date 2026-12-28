@@ -13,6 +13,7 @@ function ledgers(batches=[]){
   if(b.aoa){
    if(![1,2].includes(b.kind)||!b.records.length||typeof b.group!=='string'||!b.group.trim()||!period.test(b.end)||!Number.isSafeInteger(b.revision)||b.revision<1)throw Error('双表批次信息缺失')
    Angola.range(Angola.startOf(b),b.end)
+   if(b.layout&&b.manual)throw Error('双表来源冲突')
    if(b.manual){
     const m=b.manual
     if(m.start!==b.start||m.end!==b.end||m.confirmed!==true||m.base!=='AOA')throw Error('无表头复核信息无效')
@@ -59,11 +60,14 @@ function ledgers(batches=[]){
    if(batch.manual){
     const original=JSON.parse(r.original)
     if(!Array.isArray(original)||JSON.stringify(Angola.manualRow(original,i,batch.manual))!==r.source)throw Error('原始列与手工匹配不符')
+   }else if(batch.layout){
+    if(JSON.stringify(Angola.u9Row(JSON.parse(r.original),i,batch.layout))!==r.source)throw Error('U9 原始列与入库内容不符')
    }else if(r.original!==undefined)throw Error('缺少手工复核信息')
    if(r.closeDir!==raw[i?19:25]||!i&&r.openDir!==raw[18])throw Error('余额方向与原表不符')
    if(i){
     const opening=Angola.isOpening(raw[10])
-    const date=opening?'':Angola.sourceDate(raw,Angola.startOf(batch),batch.end)
+    const date=opening?'':(batch.layout?Angola.monthDate:Angola.sourceDate)(raw,Angola.startOf(batch),batch.end)
+    if(batch.layout&&(!opening&&!r.voucher||r.type!==(raw[11]||'')))throw Error('U9 凭证信息异常')
     if((r.carry||'')!==Angola.carryYear(raw,Angola.startOf(batch),batch.end))throw Error('年度结转年份不符')
     if(!!r.age!==opening||r.date!==date||r.voucher!==(raw[13]||'')||r.summary!==(raw[10]||''))throw Error('明细日期、摘要或凭证与原表不符')
    }

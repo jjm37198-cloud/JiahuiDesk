@@ -1,6 +1,6 @@
-# 佳慧个人工作台 V2.0.1
+# 佳慧个人工作台 V2.0.2
 
-[下载 Windows 64 位安装包](https://github.com/jjm37198-cloud/JiahuiDesk/releases/download/v2.0.1/AccountingDesk-Setup-2.0.1.exe) · [发布记录与校验值](https://github.com/jjm37198-cloud/JiahuiDesk/releases/tag/v2.0.1) · [数据导入 SOP](Import-SOP.md)
+[下载 Windows 64 位安装包](https://github.com/jjm37198-cloud/JiahuiDesk/releases/download/v2.0.2/AccountingDesk-Setup-2.0.2.exe) · [发布记录与校验值](https://github.com/jjm37198-cloud/JiahuiDesk/releases/tag/v2.0.2) · [数据导入 SOP](Import-SOP.md)
 
 个人工作、工程台账和财务核对在本机离线运行。正式版直接进入个人库，不再提供示例库切换。旧示例记录不会合并到个人库。安装包未签名。
 
