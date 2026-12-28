@@ -66,6 +66,42 @@ function read(db,k){
  }
  return JSON.stringify({...v,reminder,engineering})
 }
+function* exportFields(db,k,attachment){
+ const meta=JSON.parse(db.prepare('SELECT v FROM desk WHERE k=?').get(k).v)
+ const ledger=db.prepare('SELECT body FROM ledger WHERE space=? AND batch=? ORDER BY pos')
+ for(const [name,[table]] of Object.entries(keys)){
+  const ids=meta.orders[name]
+  if(new Set(ids).size!==ids.length||db.prepare('SELECT count(*) n FROM '+table+' WHERE space=?').get(k).n!==ids.length)throw Error('记录索引不一致')
+  const read=db.prepare('SELECT body FROM '+table+' WHERE space=? AND rid=?')
+  yield (name==='data'?'':',')+JSON.stringify(name)+':['
+  for(const [index,id] of ids.entries()){
+   if(index)yield ','
+   const item=JSON.parse(read.get(k,id).body)
+   if(name==='docs'&&item.hash)item.payload=attachment(item)
+   if(name!=='batches'){yield JSON.stringify(item);continue}
+   yield '{'
+   let first=true
+   for(const [key,value] of Object.entries(item)){
+    yield (first?'':',')+JSON.stringify(key)+':'
+    first=false
+    if(key!=='records'){yield JSON.stringify(value);continue}
+    const hash=require('node:crypto').createHash('sha256').update('[')
+    yield '['
+    let n=0
+    for(const row of ledger.iterate(k,id)){
+     const part=(n++?',':'')+JSON.stringify(JSON.parse(row.body))
+     hash.update(part);yield part
+    }
+    if(hash.update(']').digest('hex')!==value)throw Error('明细校验失败')
+    yield ']'
+   }
+   yield '}'
+  }
+  yield ']'
+  if(name==='data'&&meta.draft!==undefined)yield ',"draft":'+JSON.stringify(meta.draft)
+ }
+ for(const key of ['reminder','engineering'])if(meta[key]!==undefined)yield ',"'+key+'":'+JSON.stringify(meta[key])
+}
 function migrate(db,validate){
  const outer=db.isTransaction
  if(!outer)db.exec('BEGIN IMMEDIATE')
@@ -84,4 +120,4 @@ function rollback(db,error){
  if(error.errcode===13)throw Object.assign(new Error('磁盘空间不足或数据库已达到容量上限，请检查可用空间后重试。',{cause:error}),{errcode:13})
  throw error
 }
-module.exports={read,sync,migrate,rollback}
+module.exports={exportFields,read,sync,migrate,rollback}

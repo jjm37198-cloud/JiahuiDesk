@@ -42,3 +42,32 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-host
   }
   Write-Output 'PASS Windows silent installation, installed binary hash and two isolated startup tests'
 }
+
+# The runner must be disposable. Never install or remove anything on a developer workstation.
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+  function Test-DeskFixture([string]$Stage) {
+    node windows-fixture.cjs $Stage
+    if ($LASTEXITCODE -ne 0) { throw "Profile verification failed: $Stage" }
+  }
+  function Invoke-DeskSetup {
+    $proc = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$dest" -PassThru
+    if (!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0) { throw 'Reinstallation failed' }
+    if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $exe.FullName).Hash) { throw 'Installed file changed' }
+    $links = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('DesktopDirectory')) -Filter '*.lnk')
+    $ws = New-Object -ComObject WScript.Shell
+    $entry = @($links | Where-Object { $ws.CreateShortcut($_.FullName).TargetPath -eq $installed })
+    if ($entry.Count -ne 1) { throw 'Expected one desktop shortcut to the installed app' }
+    Test-DeskFixture verify
+  }
+  Test-DeskFixture seed
+  Invoke-DeskSetup
+  $remove = @(Get-ChildItem -LiteralPath $dest -Filter 'Uninstall*.exe')
+  if ($remove.Count -ne 1) { throw 'Expected the installed uninstaller' }
+  $proc = Start-Process -FilePath $remove[0].FullName -ArgumentList '/S' -PassThru
+  if (!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0) { throw 'Uninstaller failed' }
+  for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $installed); $i++) { Start-Sleep -Seconds 1 }
+  if (Test-Path -LiteralPath $installed) { throw 'Application still installed' }
+  Test-DeskFixture verify
+  Invoke-DeskSetup
+  Write-Output 'PASS installer repair, shortcut count, previous-version data upgrade, uninstall retention, reinstall'
+}

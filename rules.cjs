@@ -129,4 +129,17 @@ function warnings(next={},prev={}){
  return [...new Set(out)]
 }
 const evidenceRequired=items=>list(items).some(x=>String(x).startsWith('复核预警 · '))
-module.exports={warnings,evidenceRequired}
+function reviewGroups(items){
+ const groups=new Map()
+ for(const line of items){
+  if(!/^(复核预警|疑似重复)/.test(line))continue
+  const type=line.startsWith('疑似重复')?'疑似重复':line.split(' · ')[1]||'其他'
+  const category=/汇率|折算|币种/.test(type)?'汇率与币种':/重复/.test(type)?'重复数据':/合同|超付/.test(type)?'合同与付款':/供应商/.test(type)?'供应商':/进度/.test(type)?'工程进度':'金额与其他'
+  if(!groups.has(category))groups.set(category,[])
+  groups.get(category).push(line)
+ }
+ const pages=[]
+ for(const [category,lines] of groups)for(let i=0;i<lines.length;i+=8)pages.push({category,lines:lines.slice(i,i+8)})
+ return pages
+}
+module.exports={warnings,evidenceRequired,reviewGroups}

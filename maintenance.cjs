@@ -4,23 +4,43 @@ const {DatabaseSync}=require('node:sqlite')
 const {Snapshots}=require('./snapshots.cjs')
 const Store=require('./store.cjs')
 const Safety=require('./safety.cjs')
-const allowed=new Set(['preview','health16','manual','exportLocal','fileBytes','reconcile'])
+const allowed=new Set(['auditYear','verifyYear','scheduled','preview','health16','manual','exportLocal','fileBytes','reconcile'])
 function run({op,dbPath,dir,k,v}){
  const db=new DatabaseSync(dbPath,{readOnly:true})
  try{
   const s=Object.assign(Object.create(Store.prototype),{db,dir,dbPath,snaps:new Snapshots(dir)})
   db.exec('PRAGMA busy_timeout=2500')
+  if(op==='scheduled'){
+   const safety=new Safety(s)
+   let problem=''
+   try{s.tick(k)}catch(e){problem=e.message}
+   if(safety.state.folder&&safety.state.folder===v.folder&&require('node:fs').realpathSync(safety.state.folder)===v.real){
+    safety.checked=v.checked
+    safety.tick(k)
+   }
+   return {problem,checked:safety.checked,state:safety.state}
+  }
   if(op==='manual'){s.copy('manual');return true}
   db.exec('BEGIN')
+  if(op==='auditYear'){
+   const receipt={}
+   receipt.digest=Safety.writeExport(k,require('./audit.cjs').annual(db,v,receipt))
+   return receipt
+  }
+  if(op==='verifyYear'){
+   const row=db.prepare("SELECT current FROM audit WHERE space='deskV1' AND rid='年度日志归档' AND kind='操作记录' AND json_extract(current,'$.digest')=? LIMIT 1").get(Safety.fileHash(k))
+   if(!row)throw Error('与本机归档记录不一致，或本机没有对应的归档记录')
+   return JSON.parse(row.current)
+  }
   if(op==='health16')return s.health()
   if(op==='reconcile')return s.reconcile()
   if(op==='preview')return s.preview(v==='restore'?s.backupData(k):k)
   if(op==='fileBytes')return s.file(k,v).bytes
   if(op==='exportLocal'){
    const safety=new Safety(s)
-   const seq=safety.seq(),text=s.exportJSON()
+   const seq=safety.seq()
+   Safety.writeExport(k,s.exportParts())
    db.exec('COMMIT')
-   Safety.writeExport(k,text)
    return seq
   }
   throw Error('未知维护操作')

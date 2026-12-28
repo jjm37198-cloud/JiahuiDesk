@@ -8,6 +8,43 @@ function atomic(file,text){
   fs.renameSync(tmp,file)
  }finally{fs.rmSync(tmp,{force:true})}
 }
+function fileHash(file){
+ const fd=fs.openSync(file,'r'),buf=Buffer.alloc(256*1024),hash=crypto.createHash('sha256')
+ try{
+  for(let n;(n=fs.readSync(fd,buf,0,buf.length,null));)hash.update(buf.subarray(0,n))
+  return hash.digest('hex')
+ }finally{fs.closeSync(fd)}
+}
+function verifiedExport(file,parts){
+ const tmp=file+'.'+crypto.randomUUID()+'.tmp'
+ const hash=crypto.createHash('sha256')
+ let created=false,opened=false
+ try{
+  const fd=fs.openSync(tmp,'wx',0o600)
+  opened=true
+  try{
+   let buffer=''
+   function flush(){
+    if(!buffer)return
+    const bytes=Buffer.from(buffer)
+    fs.writeFileSync(fd,bytes);hash.update(bytes);buffer=''
+   }
+   for(const part of parts){buffer+=part;if(buffer.length>=65536)flush()}
+   flush();fs.fsyncSync(fd)
+  }finally{fs.closeSync(fd)}
+  const digest=hash.digest('hex')
+  if(fileHash(tmp)!==digest)throw Error('临时备份校验失败')
+  try{fs.linkSync(tmp,file)}
+  catch(e){
+   if(e.code==='EEXIST')throw Error('请使用新的 JSON 文件名')
+   fs.copyFileSync(tmp,file,fs.constants.COPYFILE_EXCL)
+  }
+  created=true
+  if(fileHash(file)!==digest)throw Error('导出文件校验失败')
+  return digest
+ }catch(e){if(created)fs.rmSync(file,{force:true});throw e}
+ finally{if(opened)fs.rmSync(tmp,{force:true})}
+}
 const date=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 module.exports=class Safety{
  constructor(store,guard=()=>{}){
@@ -18,15 +55,10 @@ module.exports=class Safety{
  }
  patch(data){const state={...this.state,...data};atomic(this.file,JSON.stringify(state));this.state=state}
  seq(){return this.s.db.prepare("SELECT coalesce(max(seq),0) AS n FROM audit WHERE space='deskV1'").get().n}
+ static fileHash(file){return fileHash(file)}
  static writeExport(file,text){
   if(path.extname(file).toLowerCase()!=='.json'||path.basename(file).toLowerCase()==='local-safety.json'||fs.existsSync(file))throw Error('请使用新的 JSON 文件名，保留已有备份')
-  const tmp=file+'.'+crypto.randomUUID()+'.tmp'
-  try{
-   fs.writeFileSync(tmp,text,{flag:'wx',flush:true,mode:0o600})
-   if(fs.readFileSync(tmp,'utf8')!==text)throw Error('文件校验失败')
-   fs.copyFileSync(tmp,file,fs.constants.COPYFILE_EXCL)
-   if(fs.readFileSync(file,'utf8')!==text)throw Error('导出文件校验失败')
-  }finally{fs.rmSync(tmp,{force:true})}
+  return verifiedExport(file,typeof text==='string'?[text]:text)
  }
  exportTo(file,t=Date.now()){
   if(!file)return false
@@ -34,7 +66,7 @@ module.exports=class Safety{
    if(path.extname(file).toLowerCase()!=='.json'||path.basename(file).toLowerCase()==='local-safety.json'||fs.existsSync(file))throw Error('请使用新的 JSON 文件名，保留已有备份')
    this.guard(file)
    const seq=this.seq()
-   Safety.writeExport(file,this.s.exportJSON())
+   Safety.writeExport(file,this.s.exportParts())
    this.patch({last:t,seq,error:''});return true
   }catch(e){this.patch({error:'导出失败 · '+e.message});throw e}
  }
@@ -51,12 +83,11 @@ module.exports=class Safety{
    this.guard(folder)
    if(!fs.statSync(folder).isDirectory())throw Error('第二目录不可用')
    const file=path.join(folder,'backup-'+date(t)+'.json')
-   const hash=data=>crypto.createHash('sha256').update(data).digest('hex')
    let warning=''
    if(mirror&&date(mirror)===date(t)){
     if(fs.existsSync(file)){
      const st=fs.statSync(file),stamp=[file,st.size,st.mtimeMs,st.ctimeMs,this.state.digest].join('|')
-     if(this.state.digest&&(this.checked===stamp||hash(fs.readFileSync(file))===this.state.digest)){
+     if(this.state.digest&&(this.checked===stamp||fileHash(file)===this.state.digest)){
       this.checked=stamp
       if(problem&&!problem.startsWith('已重建'))this.patch({problem:''})
       return
@@ -65,9 +96,12 @@ module.exports=class Safety{
      warning='已重建第二备份，原副本校验异常或缺少校验值，已保留为 .unverified，请复核'
     }else warning='已重建缺失的第二备份，请检查备份目录'
    }
-   const body=this.s.exportJSON()
-   atomic(file,body)
-   this.patch({mirror:t,digest:hash(body),problem:warning})
+   if(fs.existsSync(file)){
+    fs.renameSync(file,file+'.'+crypto.randomUUID()+'.unverified')
+    warning='已保留同名旧备份，请复核'
+   }
+   const digest=verifiedExport(file,this.s.exportParts())
+   this.patch({mirror:t,digest,problem:warning})
   }catch(e){const msg='第二目录备份失败 · '+e.message;if(problem!==msg)this.patch({problem:msg})}
  }
  info(t=Date.now()){

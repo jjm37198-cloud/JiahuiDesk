@@ -6,16 +6,17 @@ const fusion=fs.readFileSync('fusion.js','utf8'),app=fs.readFileSync('app.js','u
 const events=fs.readFileSync('ui-events.js','utf8'),main=fs.readFileSync('main.cjs','utf8'),store=fs.readFileSync('store.cjs','utf8')
 
 // ===== 静态约束：版本、主题、导航、导入收口、嵌入源码一致 =====
-assert.equal(pkg.version,'2.0.0-beta.11')
+assert.equal(pkg.version,require('./package-lock.json').version)
 assert(pkg.scripts.test.includes('beta10-tests.cjs'))
-assert(store.includes("version='2.0.0-beta.11'"))
+assert(store.includes("version=require('./package.json').version"))
 assert(main.includes('paths:()=>({app:app.getAppPath(),data:path.dirname(store.dbPath),version:app.getVersion()})'),'paths op')
-assert(main.includes("querySelector('#ntoday').click()")&&!main.includes("querySelector('#n1')"),'桌面冒烟导航按钮')
+const smoke=fs.readFileSync('desktop-smoke.js','utf8')
+assert(main.includes('desktop-smoke.js')&&smoke.includes("querySelector('#ntoday').click()")&&!smoke.includes("querySelector('#n1')"),'桌面冒烟导航按钮')
 assert(eng.includes(fs.readFileSync('finance.js','utf8')),'finance.js 嵌入不一致')
 assert(eng.includes(fs.readFileSync('input.js','utf8')),'input.js 嵌入不一致')
 
 // 统一蓝白主题、浅色侧栏、版本徽标
-assert(index.includes('v2.0.0-beta.11')&&index.includes('class=ver'))
+assert(index.includes('id=versionBadge')&&index.includes('class=ver'))
 assert(index.includes('/* Beta 10: blue-white unified theme + light sidebar */'))
 assert(/\n#side\{background:#fff;/.test(index),'浅色侧栏覆盖深蓝')
 assert(index.includes('#side button.on{background:#eff6ff;color:#1d4ed8;box-shadow:inset 3px 0 0 #2563eb'))
@@ -25,8 +26,8 @@ assert(index.includes('.file-card.error{')&&index.includes('.file-drop.dragging{
 // 12 个导航与旧 key 映射
 const navKeys=['home','risk','projects','contracts','progress','payments','assets','today','monthly','vault','import','backup']
 for(const k of navKeys)assert(fusion.includes("{k:'"+k+"'"),'nav '+k)
-assert(fusion.includes("const VERSION='2.0.0-beta.11'"))
-assert(fusion.includes('旧入口请从桌面删除'))
+assert(fusion.includes("const VERSION=deskVersion"))
+assert(fusion.includes('整理旧快捷方式'))
 for(const old of ['today','monthly','vault','import','backup'])assert(fusion.includes("if(k==='"+old+"')return jump("),'jump '+old)
 
 // 无内联事件属性（主窗口 CSP）
@@ -57,20 +58,7 @@ assert(app.includes("desk('paths')")&&app.includes('旧快捷方式')||app.inclu
 for(const token of ['periodPanel','reconcile16','baselineDiff','stateJSON'])assert(app.includes(token),'app '+token)
 
 // ===== 运行时：渲染 12 导航、首页 4 步向导、自测与风险对账页签、导入锁定弹窗 =====
-function mock(){
- const els={},get=k=>els[k]??={value:'',innerHTML:'',textContent:'',dataset:{},style:{},
-  classList:{add(){},remove(){},toggle(){},contains(){return false}},appendChild(){},replaceChildren(f){this.child=f},setAttribute(){},getAttribute(){return ''},addEventListener(){},removeEventListener(){},querySelectorAll:()=>[],querySelector:get,showModal(){this.open=true},close(){this.open=false},remove(){},click(){},focus(){}}
- const msgListeners=[]
- const docListeners={}
- const ctx=vm.createContext({queueMicrotask,scrollTo(){},innerWidth:1280,crypto,console,alert:()=>{},confirm:()=>true,Blob,TextEncoder,TextDecoder,atob,btoa,
-  URL:{createObjectURL:()=>'blob:test',revokeObjectURL(){}},
-  document:{getElementById:get,createElement:get,querySelector:get,querySelectorAll:()=>[],body:get('body'),addEventListener(k,f){docListeners[k]=f}},
-  setInterval(){},setTimeout(){},clearTimeout(){},
-  addEventListener(k,f){if(k==='message')msgListeners.push(f)},FormData:class extends Map{constructor(){super()}}})
- ctx.window=ctx.self=ctx;ctx.run=s=>vm.runInContext(s,ctx);ctx.get=get
- return {ctx,get,msgListeners,docListeners,run:s=>vm.runInContext(s,ctx)}
-}
-function runHtml(ctx,s){for(const m of s.matchAll(/<script>([\s\S]*?)<\/script>/g))ctx.run(m[1])}
+const {mock,runHtml}=require('./ui-mock.cjs')
 for(const demo of [true,false]){
  const A=mock(),E=mock(),events=[]
  A.ctx.desk=(op,k)=>{
@@ -95,7 +83,7 @@ for(const demo of [true,false]){
  // 12 导航与版本
  const side=A.get('side').innerHTML
  for(const k of navKeys)assert(side.includes('id="n'+k+'"'),'侧栏 '+k)
- assert(side.includes('融合试用版 v2.0.0-beta.11')&&side.includes('旧入口请从桌面删除'))
+ assert(side.includes('融合试用版 v'+pkg.version)&&side.includes('整理旧快捷方式'))
 
  // 首页 4 步向导、自测与示例库提示
  const home=()=>A.get('fh').innerHTML

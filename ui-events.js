@@ -1,16 +1,22 @@
 'use strict'
 // Only named actions are accepted. Attribute values are never evaluated as JavaScript.
 ;(()=>{
- const calls={switchMode,startTrial,memberEdit,memberState,personTasks,tabAt,csv,edit,teamTasks,delegateTask,projectAt,act,agenda,go,fromMeeting,projectInfo,docEditor,showReminder,openRule,scanRules,toggleRule,removeRule,aoExport,aoCommit,aoHistory,importTemplate,trySample,exportIssues,applyImport,batchDetails,exportBatch,removeLedgerBatch,regenerateReport,copyReport,textReport,xlsxReport,viewDoc,monthJump,configReminder,exportChecklist,closeTools,resolveDeadline,finishReminder,toggleDoc,docFilter,groupDoc,openDoc,saveDocCopy,deleteDoc,health16,reconcile16,pin16,assign,deskHandle,deskTab,exportAudit,backToSource,jump,logPage,protectDesk,source,task,apExport,apChange,fusionRiskTab,openSelfTest,exportTestTemplates,dropFile,clearImport,clearDocFile}
+ const calls={organizeShortcuts,archiveYear,verifyYear,reviewLog,focusAt,riskAt,switchMode,startTrial,memberEdit,memberState,personTasks,tabAt,csv,edit,teamTasks,delegateTask,projectAt,act,agenda,go,fromMeeting,projectInfo,docEditor,showReminder,openRule,scanRules,toggleRule,removeRule,aoExport,aoCommit,aoHistory,importTemplate,trySample,exportIssues,applyImport,batchDetails,exportBatch,removeLedgerBatch,regenerateReport,copyReport,textReport,xlsxReport,viewDoc,monthJump,configReminder,exportChecklist,closeTools,resolveDeadline,finishReminder,toggleDoc,docFilter,groupDoc,openDoc,saveDocCopy,deleteDoc,health16,reconcile16,pin16,assign,deskHandle,deskTab,exportAudit,backToSource,jump,logPage,protectDesk,source,task,apExport,apChange,fusionRiskTab,openSelfTest,exportTestTemplates,dropFile,clearImport,clearDocFile}
  const click={
   'pop.close()':()=>$('pop').close(),
   'showArchive=!showArchive;render()':()=>{showArchive=!showArchive;render()},
   'f.more=!f.more;render()':()=>{f.more=!f.more;render()},
   'f={focus:f.focus};render()':()=>{f={focus:f.focus};render()},
-  'reportMonth=prevMonth(day());go(8)':()=>{reportMonth=prevMonth(day());go(8)},
+  'reportMonth=prevMonth(day());go(8)':()=>{checkMonth=reportMonth=prevMonth(day());go(8)},
   "page=2;selectedProject='';tabAt(-1)":()=>{page=2;selectedProject='';tabAt(-1)},
-  'aoReset(true);render()':()=>{aoReset(true);render()},
-  'aoReset();render()':()=>{aoReset();render()},
+  'aoReset(true);render()':()=>{
+   if(aoOpen){
+    if(pendingImport()&&!confirm('清除当前双表选择并重新开始？'))return
+    aoReset(true)
+   }else aoOpen=true
+   render()
+  },
+  'aoReset();render()':()=>{aoOpen=false;render()},
   'importState.onlyIssues=!importState.onlyIssues;importState.previewPage=0;render()':()=>{importState.onlyIssues=!importState.onlyIssues;importState.previewPage=0;render()},
   'setMonth(prevMonth(reportMonth))':()=>setMonth(prevMonth(reportMonth)),
   'setMonth(prevMonth(reportMonth,1))':()=>setMonth(prevMonth(reportMonth,1)),
@@ -20,6 +26,7 @@
   "apChange('query',document.getElementById('apQ').value)":()=>apChange('query',$('apQ').value)
  }
  function run(action){
+  if(action==='previousView()')return previousView()
   if(Object.hasOwn(click,action))return click[action]()
   let m
   if((m=/^page=([13]);tabAt\((-?\d+)\)$/.exec(action))){page=+m[1];return tabAt(+m[2])}
@@ -42,7 +49,7 @@
   let m
   if((m=/^f\.(project|module|owner|status|priority|date|start|end|q)=/.exec(a))){f[m[1]]=value;return render()}
   if((m=/^change\((-?\d+),/.exec(a)))return change(+m[1],el.selectedIndex)
-  if((m=/^aoFile\(([01]),/.exec(a)))return aoFile(+m[1],el.files[0])
+  if((m=/^aoFile\(([01]),/.exec(a)))return aoFiles(+m[1],Array.from(el.files))
   if((m=/^(mapColumn|apChange)\('([\w.-]+)',/.exec(a)))return (m[1]==='mapColumn'?mapColumn:apChange)(m[2],value)
   if((m=/^if\(this.checked\)importState.ignored.add\((\d+)\)/.exec(a))){
    if(el.checked)importState.ignored.add(+m[1]);else importState.ignored.delete(+m[1])
@@ -74,6 +81,10 @@
    if(!file)return
    const spec=el.getAttribute('data-drop')||''
    const [kind,arg]=spec.split(':')
+   if(e.dataTransfer.files?.length>1){
+    if(kind==='ao')return aoFiles(Number(arg),Array.from(e.dataTransfer.files))
+    return alert('此处一次处理一份文件。余额表和明细账请到安哥拉双表一起导入。')
+   }
    dropFile(kind,arg==null||arg===''?null:arg,file)
   },false)
  }

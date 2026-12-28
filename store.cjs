@@ -107,7 +107,7 @@ function fieldDiff(a,b){
  return out
 }
 class Store{
- constructor(root,version='2.0.0-beta.11'){
+ constructor(root,version=require('./package.json').version){
  this.dir=path.join(root,'backups');fs.mkdirSync(this.dir,{recursive:true})
  this.snaps=new Snapshots(this.dir)
  const file=path.join(root,'accounting.sqlite'),fresh=!fs.existsSync(file)
@@ -155,6 +155,27 @@ class Store{
  }
  }
  get(k){return rows16.read(this.db,k)}
+ batchStamp(k){
+  if(!['deskV1','exampleV1'].includes(k))throw Error('无效空间')
+  const h=require('node:crypto').createHash('sha256').update(k)
+  for(const row of this.db.prepare('SELECT rid,body FROM batches WHERE space=? ORDER BY rid').iterate(k))h.update(JSON.stringify(row))
+  return h.digest('hex')
+ }
+ reviewHash(k,baseline,raw){
+  return hashFile(JSON.stringify([k,hashFile(baseline),hashFile(raw)]))
+ }
+ expand(k,packet,previous){
+  if(typeof packet==='string')return packet
+  if(!packet||typeof packet.body!=='string'||packet.stamp!==this.batchStamp(k))throw Error('历史批次已变化，请重新载入再提交')
+  const next=JSON.parse(packet.body),prior=new Map((previous.batches||[]).map(b=>[b.id,b]))
+  for(const b of next.batches||[]){
+   if(b.records!==null)continue
+   const old=prior.get(b.id)
+   if(!old||b.kind!==old.kind||b.count!==old.count)throw Error('历史批次引用无效')
+   b.records=old.records
+  }
+  return JSON.stringify(next)
+ }
  file(k,id){
   if(!['deskV1','exampleV1'].includes(k))throw Error('无效空间')
   const d=JSON.parse(this.get(k)).docs.find(x=>x.id===id)
@@ -162,6 +183,13 @@ class Store{
   return {ext:extension(d.filename),bytes:bytesFor(this.db,k,d)}
  }
  businessJSON(){return portable(this.db,'deskV1')}
+ *exportParts(){
+  const db=this.db,own=!db.isTransaction
+  if(own)db.exec('BEGIN')
+  try{
+   yield* audit.stream(db,rows16.exportFields(db,'deskV1',d=>bytesFor(db,'deskV1',d).toString('base64')))
+  }finally{if(own)db.exec('ROLLBACK')}
+ }
  exportJSON(){return audit.archive(this.db,this.businessJSON())}
  event(space,operation,details){
   if(!['deskV1','exampleV1'].includes(space))return
@@ -186,22 +214,31 @@ class Store{
   catch(err){try{this.event(k,'写入失败',{operation:source,reason:err.message.slice(0,180)})}catch{}throw err}
  }
  writeChecked(k,v,source,restore,evidence){
+  let baseline,prev
+  const compact=!restore&&typeof v?.body==="string"
+  if(!restore&&v&&typeof v==='object'&&typeof v.body==='string'){
+   baseline=this.get(k)||'{}';prev=JSON.parse(baseline)
+   v=this.expand(k,v,prev)
+  }
   if(!['deskV1','exampleV1','personal'].includes(k)||typeof v!=='string')throw Error('无效数据')
   const db=this.db
   if(k==='personal')return void db.prepare('insert or replace into desk values(?,?)').run(k,v)
   if(v.length>1000000&&free(this.dir)<Buffer.byteLength(v)*3+33554432)throw Error('磁盘空间不足，已阻止大批量写入')
   const {meta,docs,blobs}=decodeCollection(v)
   const next=JSON.parse(meta)
-  const baseline=this.get(k)||'{}',prev=JSON.parse(baseline)
+  baseline??=this.get(k)||'{}';prev??=JSON.parse(baseline)
+  if(evidence?.reviewHash&&this.reviewHash(k,baseline,v)!==evidence.reviewHash)throw Error('复核后数据发生变化，请重新核对')
   const locked=k==='deskV1'?this.lockedPeriods():[]
   if(restore&&locked.length)gate.checkLocked(next,prev,locked)
   gate.validate(next,restore?{}:prev,restore?[]:locked)
   const review=this.review&&k==='deskV1'?gate.changes(next,prev,source):[]
   let reviewEvidence=null
   if(review.length){
-   const decision=this.review(review,source)
+   const groups=Rules.reviewGroups(review)
+   const reviewed=!!evidence?.reviewHash&&!!evidence.reason?.trim()&&evidence.reviewedCount===groups.reduce((n,g)=>n+g.lines.length,0)
+   const decision=this.review(review,source,reviewed)
    if(decision!==true&&!(decision&&decision.ok===true))throw Error('已取消人工复核，原数据未变')
-   if(Rules.evidenceRequired(review)){
+   if(Rules.evidenceRequired(review)||reviewed){
     const base=decision&&typeof decision==='object'?decision:{}
     const supplied=evidence&&typeof evidence==='object'?evidence:{}
     const reason=String(supplied.reason??base.reason??restore?.reason??'').trim()
@@ -213,7 +250,7 @@ class Store{
      const tail=(parts.at(-1)||'').split(' / ').map(x=>x.trim()).filter(Boolean)
      for(const id of tail)if(!ids.includes(id))ids.push(id)
     }
-    reviewEvidence={warningType:supplied.warningType||base.warningType||types,recordIds:supplied.recordIds||base.recordIds||ids,reason,voucherRef:String(supplied.voucherRef??base.voucherRef??'').trim(),reviewedAt:new Date().toISOString()}
+    reviewEvidence={warningType:types.length?types:['疑似重复'],checked:groups.flatMap(g=>g.lines),categories:[...new Set(groups.map(g=>g.category))],recordIds:supplied.recordIds||base.recordIds||ids,reason,voucherRef:String(supplied.voucherRef??base.voucherRef??'').trim(),reviewedAt:new Date().toISOString()}
    }
   }
   db.exec('BEGIN IMMEDIATE')
@@ -242,7 +279,26 @@ class Store{
    if(review.length)journal.log('人工复核',source,null,{result:'本人确认',count:review.length,digest:hashFile(meta),summary:review.slice(0,5),...(reviewEvidence?{reason:reviewEvidence.reason,evidence:reviewEvidence}:{})})
    if(restore)journal.log('恢复依据',restore.file,null,{file:restore.file,hash:restore.hash,reason:restore.reason,oldCount:previousEng.allocations?.length||0,newCount:allocations.size,history:!!restore.trail})
    rows16.sync(db,k,meta,journal)
+   if(source==='表格导入'||source==='双表导入'){
+    const prior=new Set((prev.batches||[]).map(b=>b.id))
+    for(const b of next.batches.filter(x=>!prior.has(x.id))){
+     const expected=b.kind?b.records:next.data.filter(t=>t.batchId===b.id)
+     if(expected.length!==b.count)throw Error('导入条数不一致，整批回滚')
+     if(b.kind){
+      let pos=0
+      for(const r of db.prepare('SELECT pos,body FROM ledger WHERE space=? AND batch=? ORDER BY pos').iterate(k,b.id)){
+       if(r.pos!==pos||r.body!==JSON.stringify(expected[pos++]))throw Error('入库明细不一致，整批回滚')
+      }
+      if(pos!==b.count)throw Error('入库条数不一致，整批回滚')
+     }else{
+      const task=db.prepare('SELECT body FROM tasks WHERE space=? AND rid=?')
+      for(const t of expected)if(task.get(k,t.id)?.body!==JSON.stringify(t))throw Error('入库事项不一致，整批回滚')
+     }
+    }
+   }
+   const stamp=compact?this.batchStamp(k):undefined
    db.exec('COMMIT')
+   return stamp
   }catch(e){rows16.rollback(db,e)}
  }
  lockedPeriods(){return this.db.prepare('SELECT period FROM period_lock ORDER BY period').all().map(r=>r.period)}
@@ -331,15 +387,17 @@ class Store{
   if(free(this.dir)<this.imageBytes()*2+16777216)throw Error('空间不足，保留现有快照')
   this.withImage(tmp=>this.snaps.create(tmp,types,time))
  }
- tick(time=Date.now()){
+ dueTypes(time=Date.now()){
   const items=this.snaps.list(),d=new Date(time)
   const start=new Date(d.getFullYear(),d.getMonth(),d.getDate())
   const week=new Date(+start);week.setDate(week.getDate()-(week.getDay()+6)%7)
   const cut={hour:time-3600000+1,day:+start,week:+week,month:+new Date(d.getFullYear(),d.getMonth(),1)}
   const types=Object.keys(cut).filter(k=>!items.some(x=>x.type===k&&x.time>=cut[k]))
-  if(types.length){
-   this.snapshot(types,time)
-  }
+  return types
+ }
+ tick(time=Date.now()){
+  const types=this.dueTypes(time)
+  if(types.length)this.snapshot(types,time)
  }
  checkpoint(){
   let time=Date.now()
@@ -364,7 +422,10 @@ class Store{
   const rec=this.reconcile()
   if(!rec.ok){const first=rec.discrepancies.find(d=>d.severity==='error');throw Error('财务对账失败 '+rec.summary.failedCount+' 项'+(first?' · '+first.message+' · '+first.recordId:''))}
   const list=this.snaps.list()
-  for(const {name} of list)for(const id of this.snaps.manifest(name))this.snaps.chunk(id)
+  const checked=new Set()
+  for(const {name} of list)for(const id of this.snaps.manifest(name)){
+   if(!checked.has(id)){this.snaps.chunk(id);checked.add(id)}
+  }
   for(const {name} of this.list().filter(x=>x.name.endsWith('.sqlite'))){
    let copy
    try{
@@ -380,6 +441,26 @@ class Store{
   const s=this.snaps,p=s.plan()
   const full=this.list().filter(a=>a.name.endsWith('.sqlite')).reduce((n,a)=>n+fs.statSync(path.join(this.dir,a.name)).size,0)
   return {db:fs.statSync(this.dbPath).size+(fs.statSync(this.dbPath+'-wal',{throwIfNoEntry:false})?.size||0),auto:p.total,full,free:free(this.dir),config:s.cfg,release:p.release,count:p.remove.length,over:p.over}
+ }
+ reportOnly(k,{entry,expected}){
+  if(!['deskV1','exampleV1'].includes(k)||!entry||Object.keys(entry).some(x=>!['month','time','text'].includes(x)))throw Error('无效月报')
+  validate({data:[],reports:[entry]})
+  return this.retryWrite(()=>{
+   const db=this.db,m=entry.month
+   db.exec('BEGIN IMMEDIATE')
+   try{
+    const meta=db.prepare("SELECT json_extract(v,'$.orders.reports') ids FROM desk WHERE k=?").get(k)
+    if(!meta)throw Error('工作空间尚未初始化')
+    const ids=JSON.parse(meta.ids)
+    const old=JSON.parse(db.prepare('SELECT body FROM reports WHERE space=? AND rid=?').get(k,m)?.body||'null')
+    if(ids.includes(m)!==!!old||JSON.stringify(old)!==JSON.stringify(expected))throw Error('月报已变化，请保留正文后重新载入')
+    audit.start(db,k,'月报编辑').log('reports',m,old,entry)
+    db.prepare('INSERT OR REPLACE INTO reports VALUES(?,?,?)').run(k,m,JSON.stringify(entry))
+    if(ids[0]!==m)db.prepare("UPDATE desk SET v=json_set(v,'$.orders.reports',json(?)) WHERE k=?").run(JSON.stringify([m,...ids.filter(x=>x!==m)]),k)
+    db.exec('COMMIT')
+    return true
+   }catch(e){rows16.rollback(db,e)}
+  })
  }
  draftOnly(k,draft){
   if(!['deskV1','exampleV1'].includes(k))throw Error('无效空间')

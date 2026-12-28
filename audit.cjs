@@ -6,6 +6,7 @@ function init(db){
  CREATE TABLE IF NOT EXISTS batch_proof(space TEXT,hash TEXT,body TEXT NOT NULL,PRIMARY KEY(space,hash));
  CREATE TRIGGER IF NOT EXISTS proof_update BEFORE UPDATE ON batch_proof BEGIN SELECT RAISE(ABORT,'存档只读'); END;
  CREATE TRIGGER IF NOT EXISTS proof_delete BEFORE DELETE ON batch_proof BEGIN SELECT RAISE(ABORT,'存档只读'); END;
+ CREATE INDEX IF NOT EXISTS audit_record ON audit(space,rid,kind,seq);
  CREATE INDEX IF NOT EXISTS audit_space ON audit(space,seq);
  CREATE TRIGGER IF NOT EXISTS audit_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'日志只读'); END;
  CREATE TRIGGER IF NOT EXISTS audit_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'日志只读'); END;`)
@@ -53,6 +54,40 @@ function list(db,space,{q='',before=0}={}){
 }
 const digest=v=>createHash('sha256').update(v).digest('hex')
 const cols='stamp,actor,tx,source,kind,rid,action,prior,current'
+// 与 v1 备份完全相同的字段顺序。散列覆盖不含 archiveHash 的完整对象。
+function* stream(db,fields){
+ const hash=createHash('sha256')
+ function* body(){
+  yield '{'
+  yield* fields
+  yield ',"auditTrail":{"version":1,"logs":['
+  for(const [i,sql] of ["SELECT "+cols+" FROM audit WHERE space='deskV1' ORDER BY seq","SELECT hash,body FROM batch_proof WHERE space='deskV1' ORDER BY hash"].entries()){
+   if(i)yield '],"proofs":['
+   let first=true
+   for(const row of db.prepare(sql).iterate()){
+    if(i&&digest(row.body)!==row.hash)throw Error('历史批次校验失败')
+    if(!first)yield ','
+    first=false
+    yield JSON.stringify(row)
+   }
+  }
+  yield ']}'
+ }
+ for(const part of body()){hash.update(part);yield part}
+ yield ',"archiveHash":"'+hash.update('}').digest('hex')+'"}'
+}
+function* annual(db,year,receipt){
+ if(!/^(19|20|21)[0-9]{2}$/.test(String(year)))throw Error('请选择归档年度')
+ const start=new Date(+year,0,1).toISOString(),end=new Date(+year+1,0,1).toISOString()
+ receipt.year=String(year);receipt.count=0
+ yield '{"type":"JiahuiDesk-audit-v1","from":'+JSON.stringify(start)+',"until":'+JSON.stringify(end)+',"logs":['
+ for(const row of db.prepare("SELECT seq,"+cols+" FROM audit WHERE space='deskV1' AND stamp>=? AND stamp<? ORDER BY seq").iterate(start,end)){
+  if(receipt.count++)yield ','
+  yield JSON.stringify(row)
+ }
+ if(!receipt.count)throw Error('该年度没有个人库日志')
+ yield '],"count":'+receipt.count+'}'
+}
 function archive(db,state){
  const logs=db.prepare("SELECT "+cols+" FROM audit WHERE space='deskV1' ORDER BY seq").all()
  const proofs=db.prepare("SELECT hash,body FROM batch_proof WHERE space='deskV1' ORDER BY hash").all()
@@ -90,4 +125,4 @@ function merge(db,trail){
  }
  for(const p of trail.proofs)db.prepare("INSERT OR IGNORE INTO batch_proof VALUES('deskV1',?,?)").run(p.hash,p.body)
 }
-module.exports={init,start,list,archive,inspect,merge}
+module.exports={init,start,list,archive,stream,annual,inspect,merge}

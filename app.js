@@ -1,5 +1,7 @@
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll("'",'&#39;').replaceAll('>','&gt;'),paths=['M3 5l9-3 9 3-9 4zM3 10l9 4 9-4M3 15l9 5 9-5','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6','M2 6v14h20V8H11L9 4H2z','M15 21v-3a6 4 0 0 0-12 0v3M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 5q6 3 0 6M17 14q5 1 4 7','M4 3v18h17M8 16v-5m5 5V6m5 10V9','M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0','M12 4v16M4 12h16','M12 3a9 9 0 1 0 .01 0M12 7v6l4 2','M12 3a9 9 0 1 0 .01 0M8 12l3 3 5-6','M12 3a9 9 0 1 0 .01 0M12 7v6m0 4v-.3','M5 5l14 14M19 5L5 19']
 const icon=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[n]+'"/></svg>',pages=['首页总览','日常工作','项目管理','团队管理','工作复盘','数据备份','周期工作','Excel 导入','工作月报','月度检查','固定资料库'],mods=['账务审核','台账归集','台账核对','经营分析报表','SAP项目','项目会议','项目笔记','项目待办事项','会议纪要','阶段成果','考评','工作检查','知识分享','模块掌握情况'],group=m=>mods.indexOf(m)<4?1:mods.indexOf(m)<10?2:3,states=['待开始','进行中','已完成'],pri=['高','中','低'],colors=['#7255ea','#347be6','#149974','#e65763','#de891c','#74809a'],tone=i=>'--c:'+colors[i]+';--bg:'+colors[i]+'14',day=(n=0)=>{let d=new Date();d.setDate(d.getDate()+n);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)},now=()=>new Date().toLocaleString('zh-CN',{hour12:false})
+const deskVersion=(()=>{try{return desk('paths')?.version||'开发版'}catch{return '开发版'}})()
+if($('versionBadge'))$('versionBadge').textContent='v'+deskVersion
 let demo=desk('read','personal')!=='1',page=0,f={focus:0},data=[],draft=null
 const key=()=>demo?'exampleV1':'deskV1',seed=()=>['审核本月费用报销凭证','核对应收账款明细与总账','整理 SAP 蓝图评审会议纪要','汇总各部门费用台账','编制月度经营分析报表','检查固定资产盘点表','确认 SAP 科目映射关系','分享月末结账检查清单','归档银行回单','复核上月结账凭证','完成项目阶段验收','更新团队分工表'].map((title,i)=>({id:'s'+i,title,module:mods[[0,2,8,1,3,11,7,12,1,0,9,13][i]],project:[2,6,10].includes(i)?'SAP项目':i===5?'资产盘点':'月度结账',owner:['我','林悦','陈明','我'][i%4],due:day([-1,0,0,1,2,3,4,6,-1,-2,-3,-4][i]),priority:pri[[0,0,1,1,0,2,1,2][i]??1],status:states[i>=8?2:i%2],done:i>=8?day(7-i):'',created:day(-7),history:''}))
 // 人员和任务一起存储，个人与示例各有独立名单。
@@ -119,25 +121,45 @@ function enrichExamples(){
 }
 
 let engineering;
+const viewMemory=new Map()
+let batchStamp='',persisted=new WeakSet()
+function rememberBatches(stamp){
+ batchStamp=stamp;persisted=new WeakSet()
+ for(const b of batches)if(b.kind&&b.records.length){
+  for(const r of b.records)Object.freeze(r)
+  Object.freeze(b.records);Object.freeze(b);persisted.add(b)
+ }
+}
 function load(){
+ viewMemory.clear();reportFailed=false;importRevision++
  aoReset()
- let v=JSON.parse(desk('read',key())||'null')
+ const packet=typeof deskAsync==='function'?desk('readState',key()):null
+ const v=JSON.parse((packet?packet.body:desk('read',key()))||'null')
+ batchStamp=''
  engineering=v?.engineering; if(typeof fusionLoad==="function")fusionLoad()
  docs=v?.docs??(demo?sampleDocs():[])
  deadlineTrial=0;reminder=v?.reminder||defaultReminder();checkMonth=day().slice(0,7);checkTab=0;checkPerson='';checkModule='';vaultSearch='';vaultType='';vaultStar=false
  rules=v?.rules||[];batches=v?.batches||[];reports=v?.reports||[]
+ if(packet)rememberBatches(packet.stamp)
  cycleTick='';autoNotice='';reportMonth=day().slice(0,7);importState=null;importMessage='';importToken++;pageSlice=0
  data=v?.data??(demo?seed():[]);draft=v?.draft||null;members=getMembers(v);projects=v?.projects||[];if(demo&&!v){
  enrichExamples()
  rules=[{id:'demo-rule',title:'每月结账复核',owner:'我',module:mods[0],project:'月度结账',note:'',periodMode:'当月',freq:4,start:day(),end:'',lead:0,clock:'',priority:'高',enabled:true,scanned:day()}]
  }
  selectedProject='SAP项目';syncProject();showArchive=false;render()}
-function write(k,v,source,evidence){try{desk('write',k,v,source,evidence);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
-function stateJSON(){return JSON.stringify({data,draft,members,projects,rules,batches,reports,docs,reminder,engineering})}
+function write(k,v,source,evidence){try{importRevision++;const stamp=desk('write',k,v,source,evidence);if(typeof v==='object'&&stamp&&stamp!==batchStamp)rememberBatches(stamp);$('saved').textContent='✓ SQLite 已保存 '+new Date().toTimeString().slice(0,8);return true}catch(e){$('saved').textContent='写入失败';alert('本次未保存。'+e.message);return false}}
+function stateJSON(candidate=engineering){
+ const list=batchStamp?batches.map(b=>persisted.has(b)?{...b,records:null}:b):batches
+ const body=JSON.stringify({data,draft,members,projects,rules,batches:list,reports,docs,reminder,engineering:candidate})
+ return batchStamp?{body,stamp:batchStamp}:body
+}
 function save(source,onFailure,evidence){pruneDeadlineLog();if(write(key(),stateJSON(),source,evidence))return true;if(onFailure)onFailure();else load();return false}
 
 
-function switchMode(){if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
+function switchMode(){
+ if(typeof window!=='undefined'&&window.hasEngineeringModal?.()){alert('请先保存或关闭工程窗口');return}
+ if(!allowLeave()||(pendingImport()&&!confirm('切换工作库将清除未提交的导入，仍要切换？')))return
+ if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
 
 const opts=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join(''),late=r=>r.status!==states[2]&&r.due&&(r.due<day()||r.due===day()&&r.clock&&r.clock<=new Date().toTimeString().slice(0,5)),unique=k=>[...new Set([...(k==='owner'?members.filter(m=>!m.archived).map(m=>m.name):[]),...data.map(r=>r[k]).filter(Boolean)])],filter=(k,title,a)=>'<select aria-label="'+title+'" data-ui-change="f.'+k+'=this.value;render()"><option value="">'+title+'</option>'+opts(a,f[k])+'</select>'
 // 各工作区只共享记录和筛选条件。页面操作有各自的默认模块。
@@ -148,10 +170,14 @@ function syncProject(){
  if(!names.includes(selectedProject))selectedProject=names[0]
 }
 function go(i){
+ if(!allowLeave())return
+ reportFailed=false
+ if(i===page){render();return}
+ viewMemory.set(page,{filter:{...f},pageSlice,showArchive,dailyTab,projectTab,teamTab,selectedProject})
+ const saved=viewMemory.get(i)
  if(i!==page&&page===7&&(aoBusy||importState?.working)){alert('请等待读取完成再切换');return}
- if(i!==page&&page===7&&(importState||(!aoRead&&aoPair.some(Boolean)))&&!confirm('离开将清除尚未提交的表格，确定离开？'))return
- if(i===9){checkMonth=day().slice(0,7);checkTab=0;checkPerson='';checkModule=''}
- if(i===10){vaultType='';vaultSearch='';vaultStar=false}
+ if(i!==page&&page===7&&pendingImport()&&!confirm('离开将清除尚未提交的表格，确定离开？'))return
+ if(i===9&&!checkMonth)checkMonth=day().slice(0,7)
  if(i!==page){aoReset();importToken++;importState=null;importMessage='';importFail=''}
  pageSlice=0
  page=i;showArchive=false;f=i===0?{focus:0}:{}
@@ -159,6 +185,12 @@ function go(i){
  if(i===2){syncProject();projectTab=-1}
  if(i===3)teamTab=-1
  if(i===4)f.date='done'
+ if(saved){
+  f={...saved.filter};pageSlice=saved.pageSlice;showArchive=saved.showArchive
+  if(i===1)dailyTab=saved.dailyTab
+  if(i===2){selectedProject=saved.selectedProject;syncProject();projectTab=saved.projectTab}
+  if(i===3)teamTab=saved.teamTab
+ }
  render()
 }
 function projectAt(i){pageSlice=0;page=2;selectedProject=projectNames()[i];projectTab=-1;f={};render()}
@@ -505,7 +537,7 @@ function appTabs(page){
 }
 function render(){
  if(typeof fusionPersonal==="function")fusionPersonal(page);
- if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" data-ui-click="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 1.7 β1</small>'
+ if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" data-ui-click="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 v'+esc(deskVersion) +'</small>'
  $('crumb').textContent='独立试用库　 /　 '+pages[page];$('mode').textContent=demo?'示例模式 · 开始使用':'查看示例'
  const shortcut=page===10?plus('添加资料','docEditor()'):page===9?button('预览月度提醒','showReminder(true)')+plus('新建事项','edit()'):page===6?plus('新建规则','openRule()'):page===4?button('生成工作月报','go(8)','primary'):page===1?button('Excel 导入','go(7)','quick'):page===3?plus('添加人员','memberEdit()'):page===2?plus('新建项目','projectInfo()'):page===0?button('添加人员','memberEdit()','quick')+button('分配工作','delegateTask()','quick'):''
  const create=page>=4||page===3?'':plus(page===0?'新建事项':newNames[currentModule()],'edit()',page===0||page===1?'primary':'')
@@ -869,6 +901,9 @@ function toRecord(row,kind,map,from1904=false){
  return t
 }
 function precheck(input){
+ return scanImport(input,false).next().value
+}
+function* scanImport(input,cooperative){
  const {kind,raw,header,map}=input
  const remaining=extraColumns(input).filter(j=>!input.ignored?.has(j))
  if(remaining.length)throw Error('请人工匹配或逐列确认忽略第 '+remaining.map(j=>j+1).join('、')+' 列')
@@ -876,27 +911,35 @@ function precheck(input){
  if(relevant.length!==new Set(relevant).size)throw Error('同一列匹配了多项，请在字段匹配中调整。')
  const missing=required14[kind].filter(k=>map[k]==null&&!(kind===1&&k==='period'&&map.voucherDate!=null))
  if(missing.length)throw Error('请匹配必填字段 '+missing.map(k=>labels14[k]).join('、'))
- const seen=new Set()
- if(kind===0)for(const t of data){seen.add(importKey(t,kind));if(t.importKey)seen.add(t.importKey)}
- else for(const b of batches)if(!b.aoa&&b.kind===kind)for(const r of b.records)seen.add(importKey(r,kind))
  const prior=new Map()
- if(kind===1)for(const b of batches)if(!b.aoa&&b.kind===1)for(const r of b.records)prior.set(importKey(r,1),r)
+ if(kind)for(const b of batches)if(!b.aoa&&b.kind===kind)for(const r of b.records)prior.set(importKey(r,kind),r)
+ if(!kind)for(const t of data){prior.set(importKey(t,0),t);if(t.importKey)prior.set(t.importKey,t)}
  const entries=[],ok=[],problems=[]
  const src=raw.slice(header+1)
  if(!src.length||src.length>10000)throw Error('请选择正确的表头，每次导入 1 至 10,000 行。')
  let repeated=0,cacheCount=0
  for(const row of src){
+  if(cooperative&&entries.length%400===0)yield entries.length
   let rec=null,issue='',duplicate=false
   try{
    rec=toRecord(row,kind,map,input.wb.date1904)
    const key=importKey(rec,kind)
-   if(kind===1&&seen.has(key)){
+   if(kind===1&&prior.has(key)){
     const old=prior.get(key)
     if(!old||['debit','credit','code','currency','voucherDate','summary','account'].some(f=>['debit','credit'].includes(f)?cents(old[f]||0)!==cents(rec[f]||0):(old[f]||'')!==(rec[f]||'')))throw Error('重复或修订凭证，请复核整张凭证')
    }
-   if(seen.has(key)){duplicate=true;repeated++;issue='重复键，已跳过'}
-   else {seen.add(key);ok.push(rec)}
-  }catch(e){issue=e.message}
+   if(prior.has(key)){
+    const old=prior.get(key)
+    const changed=old&&Object.keys(rec).filter(k=>moneyKeys.includes(k)?cents(old[k])!==cents(rec[k]):String(old[k]??'')!==String(rec[k]))
+    const conflict=changed?.length?'同键内容变化，请复核：'+changed.map(k=>labels14[k]||k).join('、'):''
+    if(kind&&conflict)throw Error(conflict)
+    duplicate=true;repeated++;issue=conflict||'重复键，已跳过'
+   }else {prior.set(key,rec);ok.push(rec)}
+  }catch(e){
+   const keys=Object.keys(map).filter(k=>e.message.includes(labels14[k]))
+   const cols=keys.length?keys.map(k=>map[k]+1):relevant.map(i=>i+1)
+   issue=e.message+(cols.length?' · '+(keys.length?'第':'请核对第')+cols.join('、')+'列':'')
+  }
   if(relevant.some(i=>row.cells[i]?.formula))cacheCount++
   const example=rec?(rec.title||[rec.period,rec.voucher,rec.code,rec.account].filter(Boolean).join(' · ')):row.cells.filter(x=>x?.text).slice(0,3).map(x=>x.text).join(' · ')
   const line={number:row.number,example,issue,duplicate,rec}
@@ -947,10 +990,16 @@ function faultTable(){
  if(!aoResult.length)return ''
  return '<h3>逐行异常 · '+aoFaults.length+' 处</h3><p>同末级科目、供应商、币种按源行顺序计算，借正贷负。上行表内余额加借减贷，首行无期初时参考余额表期初。原币与宽扎分别核对。逆序或重复期初请先检查原表。最多预览 100 处。</p>'+(aoFaults.length?'<div class=scroll><table style="white-space:nowrap">'+[rowHead,...aoFaults.slice(0,100)].map((r,j)=>'<tr>'+r.map(x=>j?'<td>'+esc(x)+'</td>':'<th>'+esc(x)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')
 }
+let aoSlots=[0,0],aoPending=new Set(),importRevision=0
+function pendingImport(){return !!(aoBusy||importState?.working||importState?.raw||(!aoRead&&aoPair.some(Boolean)))}
+function allowLeave(){return !reportFailed||confirm('月报保存失败，请先复制正文。仍要放弃未保存的修改？')}
+if(typeof window!=='undefined')window.addEventListener('beforeunload',e=>{
+ if(reportFailed||pendingImport()||document.querySelector?.('dialog[open]')||window.hasEngineeringModal?.()){e.preventDefault();e.returnValue=false}
+})
 let aoBusy=false,aoOpen=false,aoPair=[],aoResult=[],aoMsg='',aoRead=false,aoEpoch=0,aoFail=[null,null]
 const aoHead=['末级科目','供应商','币种','口径','结果','表内期初','累计借方','累计贷方','表内期末','明细期初','明细借方','明细贷方','借方差额','贷方差额']
 function aoReset(open=false){
- aoBusy=false
+ aoBusy=false;aoPending.clear();aoSlots=[0,0];aoFaults=[]
  aoEpoch++;aoOpen=open;aoPair=[];aoResult=[];aoMsg='';aoRead=false;aoFail=[null,null]
 }
 function aoPreview(){
@@ -958,47 +1007,86 @@ function aoPreview(){
  aoResult=aoPair[0]&&aoPair[1]?Angola.reconcile(aoPair[0].records,aoPair[1].records,aoFaults):[]
  aoResult.sort((a,b)=>Number(a[4]==='一致')-Number(b[4]==='一致'))
 }
-async function aoFile(k,file){
- if(!file)return
- if(!/\.xlsx$/i.test(file.name)){aoPair[k]=null;aoFail[k]={name:file.name,error:'请选择 xlsx 文件'};aoMsg='';render();return}
- if(aoRead)aoReset(true)
+async function aoFiles(slot,files){
+ if(files.length<2)return aoFile(slot,files[0])
+ if(files.length!==2){alert('请一次选择两份 .xlsx，或分别选择');return}
+ if(aoBusy){alert('请等待当前读取完成');return}
+ if(!aoRead&&aoPair.some(Boolean)&&!confirm('替换当前两份表格？'))return
+ aoReset(true)
+ const epoch=aoEpoch,pair=[]
  aoBusy=true
- const token=++aoEpoch
- aoPair[k]=null;aoResult=[];aoFail=[null,null];aoMsg='正在检查 '+file.name;render()
+ try{
+  for(const file of files){
+   aoMsg='正在识别 '+file.name;render()
+   if(!/\.xlsx$/i.test(file.name)||file.size>20*1024*1024)throw Error('请选择 20 MB 以内的 xlsx 文件')
+   const w=await WorkbookIO.openWorkbook(await file.arrayBuffer(),file.name)
+   const rows=await w.rows(0)
+   if(epoch!==aoEpoch)return
+   const header=rows.findIndex(r=>r.cells.some(c=>c?.text==='会计科目末级'))
+   const meta=rows.slice(0,Math.max(0,header)).map(r=>r.cells.map(c=>c?.text).join('')).join('').replace(/\s/g,'')
+   const types=['发生额及余额表','明细账'].map(t=>meta.includes(t))
+   if(types[0]===types[1])throw Error('无法唯一识别首表，请分别选择并人工复核')
+   const k=Number(types[1])
+   if(pair[k])throw Error('选择了两份同类报表，请核对文件')
+   const item=Angola.parse(rows,k)
+   pair[k]={...item,name:file.name,sheet:w.names[0],kind:2-k,aoa:true,count:item.records.length}
+  }
+  if(pair[0].end!==pair[1].end)throw Error('两表期间不一致')
+  aoPair=pair;aoPreview();aoMsg='已识别两份表格，请核对文件与期间'
+ }catch(e){
+  if(epoch!==aoEpoch)return
+  aoPair=[];aoResult=[];aoMsg=Array.from(files,f=>f.name).join('、')+' · '+e.message
+ }finally{if(epoch===aoEpoch){aoBusy=false;render()}}
+}
+async function aoFile(k,file){
+ if(aoBusy&&!aoPending.size){alert('正在识别双表，请稍候');return}
+ if(!file)return
+ if(aoRead)aoReset(true)
+ const epoch=aoEpoch,token=++aoSlots[k]
+ const stale=()=>epoch!==aoEpoch||token!==aoSlots[k]
+ aoPending.delete(k);aoBusy=aoPending.size>0;aoResult=[];aoFaults=[]
+ if(!/\.xlsx$/i.test(file.name)||file.size>20*1024*1024){aoPair[k]=null;aoFail[k]={name:file.name,error:'请选择 20 MB 以内的 xlsx 文件'};aoMsg='';render();return}
+ aoPending.add(k);aoBusy=true
+ aoPair[k]=null;aoFail[k]=null;aoMsg='正在检查 '+file.name;render()
  try{
  const w=await WorkbookIO.openWorkbook(await file.arrayBuffer(),file.name)
  const item=Angola.parse(await w.rows(0),k)
- if(token!==aoEpoch)return
+ if(stale())return
  if(aoPair[1-k]&&aoPair[1-k].end!==item.end)throw Error('两表期间不一致，请重新选择')
  aoPair[k]={...item,name:file.name,sheet:w.names[0],kind:2-k,aoa:true,count:item.records.length}
  aoFail[k]=null;aoMsg='';aoPreview()
- }catch(e){if(token!==aoEpoch)return;aoPair[k]=null;aoFail[k]={name:file.name,error:e.message};aoMsg=''}
- aoBusy=false;render()
+ }catch(e){if(stale())return;aoPair[k]=null;aoFail[k]={name:file.name,error:e.message};aoMsg=''}
+ aoPending.delete(k);aoBusy=aoPending.size>0;render()
 }
 function aoHistory(i){
+ if(!aoRead&&(aoBusy||aoPair.some(Boolean))&&!confirm('查看快照将替换当前双表预览，继续？'))return
  const b=batches[i];aoReset(true)
  aoPair=[2,1].map(kind=>batches.find(t=>t.aoa&&t.group===b.group&&t.kind===kind))
  aoRead=true;aoMsg='查看历史 · 第 '+b.revision+' 版';aoPreview();render()
 }
-function aoCommit(){
- if(!aoResult.length||aoRead)return
+function aoCommit(){return runSubmission(submitPair)}
+function submitPair(){
+ if(aoBusy||aoRead||!aoPair[0]||!aoPair[1])return
+ aoPreview()
+ if(!aoResult.length)return
  const end=aoPair[0].end,old=batches.filter(t=>t.aoa&&t.end===end)
  const rev=Math.max(0,...old.map(t=>t.revision))+1
+ if(aoPair.some(b=>b.records.length!==b.count)){alert("源表行数已变化，请重新选择");return}
  if(old.length&&aoPair.every(b=>JSON.stringify(b.records)===JSON.stringify(old.find(t=>t.kind===b.kind)?.records))){aoMsg='与当前版本完全相同，无需重复保存';render();return}
  const n=aoResult.filter(r=>r[4]!=='一致').length
  if(n||aoFaults.length){aoMsg='双表存在异常，请导出差异、修正源表后重新核对。未保存。';render();return}
  if(!confirm(end+' 年初累计，待核对 '+n+' 项。'+(old.length?'保存为新版本并保留旧版？':'确认保存两张表？')))return
  const group=uid()
  batches.unshift(...aoPair.map(b=>({...b,id:uid(),date:day(),time:now(),group,revision:rev})))
- if(save("双表导入")){aoHistory(0);aoMsg='已保存 '+end+' 第 '+rev+' 版';render()}
+ if(save("双表导入",()=>batches.splice(0,2))){aoRead=true;aoHistory(0);aoMsg='已保存 '+end+' 第 '+rev+' 版';render()}
 }
 function aoExport(){
  exportWorkbook('往来核对-'+aoPair[0].end,[{name:'累计核对',rows:[aoHead,...aoResult]},{name:"逐行异常",rows:[rowHead,...aoFaults]},...aoPair.map((b,i)=>({name:i?'明细账':'余额表',rows:[['源行','期间','科目','供应商','币种','日期','凭证','摘要','期初','期初宽扎','借方','借方宽扎','贷方','贷方宽扎','余额','余额宽扎','账龄'],...b.records.map(t=>[t.line,t.period,t.code,t.vendor,t.currency,t.date,t.voucher,t.summary,t.open,t.openBase,t.dr,t.drBase,t.cr,t.crBase,t.close,t.closeBase,t.age])]}))])
 }
 function aoView(){
  const seen=new Set(),n=aoResult.filter(r=>r[4]!=='一致').length
- return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>选择两份同年 1 月至当月的 .xlsx 首表。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
- [0,1].map(i=>{const b=aoPair[i],f=aoFail[i];return '<div class="file-zone'+(b?' has-file':'')+'" data-drop="ao:'+i+'"><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?('✓ 已选文件：'+b.name):f?('⚠ '+f.name):'待选择（可拖入文件）')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':f?'<small class=danger>'+esc(f.error)+'</small>':'<small>拖入 .xlsx 到此处，或点击右侧选择</small>')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
+ return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>可一次选择或拖入两份文件，顺序不限。选择两份同年 1 月至当月的 .xlsx 首表。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
+ [0,1].map(i=>{const b=aoPair[i],f=aoFail[i];return '<div class="file-zone'+(b?' has-file':'')+'" data-drop="ao:'+i+'"><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?('✓ 已选文件：'+b.name):f?('⚠ '+f.name):'待选择（可拖入文件）')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':f?'<small class=danger>'+esc(f.error)+'</small>':'<small>拖入 .xlsx 到此处，或点击右侧选择</small>')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden multiple type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
  (aoMsg?'<p class=callout>'+esc(aoMsg)+'</p>':'')+
  faultTable()+(aoResult.length?'<div class=row><h3>待核对 '+n+' / '+aoResult.length+' 项</h3>'+button('导出全部核对结果','aoExport()','push')+(aoRead?'':button('保存双表','aoCommit()','primary'))+'</div><p>按供应商名称精确匹配，借正贷负。核对期初、累计借贷和余额表平衡关系，同时检查明细逐行滚动余额。差额为余额表减明细账。优先展示差异，最多预览 100 行。</p><div class=scroll><table style="white-space:nowrap">'+[aoHead,...aoResult.slice(0,100)].map((r,j)=>'<tr>'+r.map(v=>j?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')+
  '</div><div class="panel section14"><h3>累计快照</h3><p>各月独立保存，不跨月相加，不计入常规工作月报。</p>'+batches.map((b,i)=>{
@@ -1011,7 +1099,7 @@ function importView(){
  if(aoOpen)return aoView()
  const s=importState
  return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 年初累计 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+button('下载示例','importTemplate(true)')+(demo?button('直接载入示例','trySample()','primary'):'')+'</div>'+
- '<div class="file-zone'+(s?.name?' has-file':'')+'" data-drop="import"><i>'+icon(6)+'</i><div><b>'+esc(s?.name?(s.working?'正在读取：':'✓ 已选文件：')+s.name:'Excel 工作簿或 CSV')+'</b><small>'+esc(s?.name?(s.size?prettyBytes(s.size)+' · ':'')+(s.error?'读取失败，可重新选择或拖入其他文件':s.working?'正在读取…':'已读取，请核对下方工作表与字段'):'拖入文件到此处，或点击右侧选择。支持 .xlsx 和 .csv，最多 20 MB；文件仅在本机解析。')+'</small>'+(importFail?'<small class=danger>'+esc(importFail)+'</small>':'')+'</div>'+
+ '<div class="file-zone'+(s?.name?' has-file':'')+'" data-drop="import"><i>'+icon(6)+'</i><div><b>'+esc(s?.name?(s.working?'正在读取：':'✓ 已选文件：')+s.name:'Excel 工作簿或 CSV')+'</b><small>'+esc(s?.name?(s.size?prettyBytes(s.size)+' · ':'')+(s.error?'读取失败，可重新选择或拖入其他文件':s.working?'正在读取…':s.raw?'工作表 '+s.wb.names[s.sheet]+' · '+(s.raw.length-s.header-1)+' 行 · 请核对目标和字段':'请核对下方工作表'):'拖入文件到此处，或点击右侧选择。支持 .xlsx 和 .csv，最多 20 MB；文件仅在本机解析。')+'</small>'+(importFail?'<small class=danger>'+esc(importFail)+'</small>':'')+'</div>'+
  button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+(s?.name&&!s.working?button('清除','clearImport()'):'')+'<input hidden type=file id=importFile accept=".xlsx,.csv" data-ui-change="openImport(this.files[0])"></div>'+
  (importMessage?'<p class=callout role=status>'+esc(importMessage)+'</p>':'')+
  (s?.wb?'<div class="import-settings"><label>工作表<select data-ui-change="readSheet(Number(this.value))">'+s.wb.names.map((name,i)=>'<option value="'+i+'" '+(i===s.sheet?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>'+
@@ -1023,18 +1111,24 @@ function importView(){
 function optsIndexed(labels,index){return labels.map((v,i)=>'<option value="'+i+'" '+(index===i?'selected':'')+'>'+esc(v)+'</option>').join('')}
 async function openImport(file){
  if(!file)return
+ if(importState?.raw&&!confirm('重新选择将清除当前预览，继续？'))return
  const token=++importToken
- importState={name:file.name,working:true};importMessage='正在读取，请稍候…';render()
+ importFail=''
+ importState={name:file.name,size:file.size,working:true};importMessage='正在读取，请稍候…';render()
  try{
   if(file.size>20*1024*1024)throw Error('文件超过 20 MB，请拆分后导入。')
   const wb=await WorkbookIO.openWorkbook(await file.arrayBuffer(),file.name)
   if(token!==importToken||page!==7)return
   importState.wb=wb
-  await readSheet(0)
+  const matches=wb.names.map((name,i)=>kinds14.some(k=>name.includes(k))?i:-1).filter(i=>i>=0)
+  await readSheet(matches.length===1?matches[0]:0)
  }catch(e){if(token===importToken){importMessage='没有写入数据。'+e.message;importFail=e.message;importState={name:file.name,size:file.size,error:true};render()}}
 }
 async function readSheet(i){
- const s=importState,token=++importToken
+ const s=importState
+ if(s.raw&&!confirm('切换工作表将重置当前预览，继续？')){render();return}
+ const token=++importToken
+ s.info=null;s.stamp=null;s.columns=null
  Object.assign(s,{sheet:i,raw:null,kind:0,header:0,working:true});importMessage='读取工作表中…';render()
  try{
   const raw=await s.wb.rows(i)
@@ -1047,24 +1141,68 @@ async function readSheet(i){
    const score=hits+required14[k].filter(key=>mapping[key]!=null).length*3+(s.wb.names[i].includes(kinds14[k])?12:0)+(mapping.title!=null?10:0)
    if(score>best){best=score;s.header=h;s.kind=k}
   }))
-  s.working=false;remap(s.kind,s.header)
+  if(raw.length>400&&typeof requestAnimationFrame==='function'){
+   remap(s.kind,s.header,true)
+   const revision=importRevision,stamp=previewStamp(s)
+   const scan=scanImport(s,true)
+   try{
+    for(let part=scan.next();;part=scan.next()){
+     if(part.done){if(revision===importRevision){s.info=part.value;s.stamp=stamp}break}
+     $('saved').textContent='正在预检 '+part.value+' / '+(raw.length-s.header-1)
+     await new Promise(resolve=>setTimeout(resolve,0))
+     if(token!==importToken||page!==7)return
+    }
+   }catch(e){s.info=null}
+   s.working=false;$('saved').textContent='预检结束 · 尚未入库';render()
+  }else {s.working=false;remap(s.kind,s.header)}
  }catch(e){if(token===importToken){s.working=false;importMessage=e.message;render()}}
 }
-function remap(k,h){
- const s=importState;if(!s?.raw?.length)return
- s.kind=k??s.kind;s.header=h??s.header;s.ignored=new Set();s.map=autoMapping(s.raw[s.header],s.kind);s.onlyIssues=false;s.previewPage=0;importMessage='';render()
+// 只记成功提交的列号。忽略列、复核结论和单元格内容均不记录。
+function mappings(s,remember=false){
+ try{
+  const cols=s.raw[s.header].cells
+  const scope='jh-columns-v1-'+key()+'-'+s.kind
+  const id=desk('headerId',key(),JSON.stringify(cols.map(c=>c?.text||'')))
+  if(!id)return
+  const last=JSON.parse(localStorage.getItem(scope)||'[]')
+  if(remember){
+   localStorage.setItem(scope,JSON.stringify([{id,map:s.map},...last.filter(x=>x.id!==id)].slice(0,8)))
+   return
+  }
+  const prev=last.find(x=>x.id===id)
+  if(!prev)return last.length?'表头与已保存格式不同，请重新核对列名和顺序。':''
+  if(!Object.entries(prev.map).every(([k,j])=>keys14[s.kind].includes(k)&&Number.isInteger(j)&&cols[j]?.text))return '历史匹配无效，请人工核对。'
+  const changed=keys14[s.kind].filter(k=>prev.map[k]!==s.map[k])
+  if(changed.length){
+   const list=changed.map(k=>labels14[k]+' ← '+(cols[prev.map[k]]?.text||'不匹配')).join('，')
+   if(!confirm('表头一致，是否沿用上次人工匹配？'+list))return '已采用当前识别结果，请人工检查。'
+   s.map=prev.map
+  }
+  return '已匹配历史表头，请核对本次期间、币种及字段。'
+ }catch{return '历史匹配不可用，请核对字段。'}
 }
-function mapColumn(key,val){const s=importState;s.ignored=new Set();if(val==='')delete s.map[key];else s.map[key]=Number(val);s.previewPage=0;s.mapOpen=true;render()}
+function remap(k,h,prepare=false){
+ const s=importState;if(!s?.raw?.length)return
+ s.kind=k??s.kind;s.header=h??s.header;s.ignored=new Set();s.map=autoMapping(s.raw[s.header],s.kind);s.onlyIssues=false;s.previewPage=0;s.info=null;s.columns=null;importMessage=mappings(s)||'';s.mapOpen=!!importMessage;if(!prepare)render()
+}
+function mapColumn(key,val){const s=importState;s.columns=null;s.ignored=new Set();if(val==='')delete s.map[key];else s.map[key]=Number(val);s.previewPage=0;s.mapOpen=true;render()}
+function previewStamp(s){
+ return JSON.stringify([importRevision,day(),s.kind,s.sheet,s.header,s.map,[...(s.ignored||[])]])
+}
 function renderMapping(s){
  const kind=s.kind,header=s.raw[s.header]
  let info,error=''
- try{info=precheck(s)}catch(e){error=e.message}
+ const stamp=previewStamp(s)
+ try{
+  info=s.info&&s.stamp===stamp?s.info:precheck(s)
+  s.stamp=stamp
+ }catch(e){error=e.message}
  s.info=info
  const duplicateRule=['有外部编号按编号去重，否则按名称、模块、负责人、截止日、期间、项目、核对对象、核算主体、凭证和科目去重。','按核算主体、期间、凭证字号和分录行号去重。借贷金额至少填一项。','按核算主体、期间、科目编码、币种、部门、往来单位、辅助核算去重。'][kind]
  const mapped=Object.keys(s.map).length
  const controls=keys14[kind].map(k=>'<label>'+labels14[k]+(required14[kind].includes(k)?' *':'')+
  '<select data-ui-change="mapColumn(\''+k+'\',this.value)"><option value="">不导入</option>'+header.cells.map((c,j)=>c?.text?'<option value="'+j+'" '+(s.map[k]===j?'selected':'')+'>'+(j+1)+' · '+esc(c.text)+'</option>':'').join('')+'</select></label>').join('')
- const review=extraColumns(s).map(j=>'<label style="display:block"><input type="checkbox" '+(s.ignored?.has(j)?'checked':'')+' data-ui-change="if(this.checked)importState.ignored.add('+j+');else importState.ignored.delete('+j+');render()">已核对，忽略第 '+(j+1)+' 列 · '+esc(header.cells[j]?.text||'无表头')+'</label>').join('')
+ const review=(s.columns??=extraColumns(s)).map(j=>'<label style="display:block"><input type="checkbox" '+(s.ignored?.has(j)?'checked':'')+' data-ui-change="if(this.checked)importState.ignored.add('+j+');else importState.ignored.delete('+j+');render()">已核对，忽略第 '+(j+1)+' 列 · '+esc(header.cells[j]?.text||'无表头')+'</label>').join('')
  const lead=review+'<p class=muted>'+duplicateRule+' 重复键不覆盖旧记录。'+(kind===0?' 空白负责人默认为我，模块默认为账务审核，金额成对出现时默认为台账核对。未填创建日期时，按完成日期或导入日期记入新增。':' 空白币种默认 CNY，请核对辅助核算列。')+'</p>'+
  '<details '+(error||s.mapOpen?'open':'')+' class=mapbox data-ui-toggle="if(importState)importState.mapOpen=this.open"><summary>核对字段匹配 · 已匹配 '+mapped+' 列，带 * 为必填</summary><div class=mapgrid>'+controls+'</div></details>'
  if(error)return lead+'<p class=danger>'+esc(error)+'</p>'
@@ -1074,7 +1212,10 @@ function renderMapping(s){
  (info.problems.length?button(s.onlyIssues?'查看全部':'仅看问题','importState.onlyIssues=!importState.onlyIssues;importState.previewPage=0;render()')+button('下载问题清单','exportIssues()'):'')+
  (info.ok.length?button('确认导入 '+info.ok.length+' 行','applyImport()','primary push'):'')+'</div>'
  const sample=keys14[kind].filter(k=>s.map[k]!=null)
- return lead+controlsRow+(info.cacheCount?'<p class=danger>'+info.cacheCount+' 行含公式。只读取文件内已保存的计算结果，请确认公式已重新计算并保存。</p>':'')+
+ const summary=info.grouped??=new Map()
+ if(!summary.size)for(const row of info.problems)summary.set(row.issue,(summary.get(row.issue)||0)+1)
+ const groups=[...summary].slice(0,6).map(([msg,n])=>'<li>'+esc(msg)+' × '+n+'</li>').join('')
+ return lead+controlsRow+(groups?'<ul>'+groups+'</ul>':'')+(info.cacheCount?'<p class=danger>'+info.cacheCount+' 行含公式。只读取文件内已保存的计算结果，请确认公式已重新计算并保存。</p>':'')+
  '<div class="scroll preview-grid"><table><thead><tr><th>行号</th><th>预检</th>'+sample.map(k=>'<th>'+labels14[k]+'</th>').join('')+'</tr></thead><tbody>'+
  list.slice(current*25,current*25+25).map(e=>'<tr><td>'+e.number+'</td><td class="'+(e.issue?'danger':'good14')+'">'+esc(e.issue||'可导入')+'</td>'+sample.map(k=>'<td>'+esc((e.rec?.[k]??s.raw.find(r=>r.number===e.number)?.cells[s.map[k]]?.text??'').slice(0,110))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+pager14(current,list.length,'importState.previewPage')
 }
@@ -1087,6 +1228,7 @@ function exportIssues(){
  exportWorkbook('导入问题清单',[{name:'问题清单',rows:[['来源文件','工作表','原始行号','问题','行内容摘要'],...s.info.problems.map(e=>[s.name,s.wb.names[s.sheet],e.number,e.issue,e.example.slice(0,150)])],widths:[32,20,12,46,50]}])
 }
 function commitBatch(s,ok){
+ const original=data,n=members.length,prior=reports.slice()
  const kind=s.kind,id=uid(),batch={id,kind,name:s.name,sheet:s.wb.names[s.sheet],date:day(),time:now(),count:ok.length,records:kind?ok:[]}
  if(!kind){
   const added=ok.map(t=>({...t,id:uid(),batchId:id,created:t.created||t.done||day(),done:t.done||'',importKey:importKey(t,0),history:now()+'　从 '+s.name+' 导入\n'}))
@@ -1098,18 +1240,47 @@ function commitBatch(s,ok){
  }
  batches.unshift(batch)
  buildLastReport(day())
- return save("表格导入")
+ return save("表格导入",()=>{data=original;members.length=n;batches.shift();reports=prior})
 }
-function applyImport(){
+let submitting=false
+function applyImport(){return runSubmission(submitImport)}
+function runSubmission(action){
+ if(submitting)return
+ submitting=true
+ if(typeof requestAnimationFrame!=='function'||typeof document.createElement!=='function'){
+  try{return action()}finally{submitting=false}
+ }
+ const modal=document.createElement('dialog')
+ modal.textContent='正在重新核对源表与入库数据，请稍候…'
+ modal.oncancel=e=>e.preventDefault()
+ document.body.appendChild(modal)
+ try{modal.showModal()}catch(e){submitting=false;modal.remove();throw e}
+ requestAnimationFrame(()=>setTimeout(()=>{
+  try{action()}finally{submitting=false;modal.close();modal.remove()}
+ },0))
+}
+function submitImport(){
  const s=importState
  if(!s?.raw||s.working)return
  let info;try{info=precheck(s)}catch(e){alert(e.message);return}
+ if(!s.kind&&info.problems.some(x=>x.issue.startsWith('同键内容变化'))&&!confirm('同一编号存在不同工作内容。请先查看问题清单，确认保留首条或原有记录，跳过冲突行？'))return
  if(info.cacheCount&&!confirm('有 '+info.cacheCount+' 行使用公式缓存。请先在 Excel 重算并核对，确认数值无误后继续。'))return
  if(!info.ok.length){alert('没有可提交的数据。财务表中存在异常或重复时，须整批修正后重新提交。');return}
- if(!confirm('将新增 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。'+(!s.kind?'新负责人会加入团队名单。':'')+(demo?'预览模式刷新后重置。':'导入前会创建本机备份。')))return
+ const totals=new Map()
+ if(s.kind)for(const t of info.ok){
+  const key=JSON.stringify([t.company,t.period,t.currency])
+  const pair=totals.get(key)||[0n,0n]
+  pair[0]+=cents(t.debit||0);pair[1]+=cents(t.credit||0);totals.set(key,pair)
+ }
+ const money=n=>(n<0n?'-':'')+String((n<0n?-n:n)/100n)+'.'+String((n<0n?-n:n)%100n).padStart(2,'0')
+ const amounts=[...totals].map(([k,[d,c]])=>JSON.parse(k).join(' · ')+' 借 '+money(d)+' / 贷 '+money(c))
+ const summary=amounts.slice(0,8).join('\n')+(amounts.length>8?'\n共 '+amounts.length+' 组，以上仅列前 8 组':'')
+ if(!confirm((summary?summary+'\n':'')+'将新增 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。'+(!s.kind?'新负责人会加入团队名单。':'')+(demo?'预览模式刷新后重置。':'导入前会创建本机备份。')))return
  if(!demo){try{desk(typeof window==='undefined'?'manual':'op16')}catch(e){alert('备份失败，未导入。'+e.message);return}}
+ if(info.entries.length!==info.ok.length+info.problems.length){alert('行数不一致，已停止导入');return}
  if(!commitBatch(s,info.ok))return
- importMessage='已导入 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。可在下方查看批次。'
+ mappings(s,true)
+ importMessage='源表 '+info.entries.length+' 行，已导入 '+info.ok.length+' 行'+kinds14[s.kind]+'，跳过 '+info.problems.length+' 行。可在下方查看批次。'+summary
  s.previewPage=0;s.onlyIssues=false;s.mapOpen=false
  if(s.wb.names.length===1)importState=null
  else {s.raw=null;s.info=null;importMessage+=' 可切换到同文件的其他工作表。'}
@@ -1229,7 +1400,8 @@ function buildLastReport(today){
 }
 function setMonth(m){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||m>day().slice(0,7)||m<'2000-01'){alert('请选不晚于本月的月份');render();return}
- reportMonth=m;render()
+ if(!allowLeave())return
+ reportFailed=false;checkMonth=reportMonth=m;if(typeof linkAnalysisMonth==='function')linkAnalysisMonth();render()
 }
 function monthlyView(){
  currentReport=calcMonth(reportMonth)
@@ -1248,17 +1420,28 @@ function monthlyView(){
  '<hr><h3>团队进度</h3><div class=scroll><table><thead><tr><th>人员</th><th>完成</th><th>未结</th><th>逾期</th></tr></thead><tbody>'+x.perOwner.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
  '<hr><h3>统计口径</h3><p>按完成日期统计，截止日当天完成算按时。新建与完成分别计算。会议、笔记、纪要和进展记录不计任务量。</p><p>期末状态按当前记录的创建和完成日期回推。财务资料按会计期间归属，凭证按主体、期间、字号去重。不同币种分开计算。</p></div></div>'
 }
+let reportFailed=false
 function storeReport(){
  const original=reports
  const entry={month:reportMonth,text:$('reportText').value,time:now()}
  reports=[entry,...reports.filter(r=>r.month!==reportMonth)]
- $('reportSaved').textContent=save(undefined,()=>{reports=original})?(demo?'本次预览已修改':'已保存修改 · '+entry.time):'保存失败'
+ try{
+  if(demo||typeof window==='undefined'){
+   if(!save(undefined,()=>{reports=original}))throw Error('未保存')
+  }else if(!desk('reportOnly',key(),{entry,expected:original.find(r=>r.month===reportMonth)||null}))throw Error('未保存')
+  reportFailed=false
+  $('saved').textContent=$('reportSaved').textContent='已保存修改 · '+entry.time
+ }catch(e){
+  reports=original;reportFailed=true
+  $('saved').textContent=$('reportSaved').textContent='保存失败，请复制正文后重试 · '+e.message
+ }
 }
 function regenerateReport(){
+ if(!allowLeave())return
  if(reports.some(r=>r.month===reportMonth&&!r.auto)&&!confirm('按最新工作记录重新生成本月月报？这会覆盖本月手动修改的正文。'))return
  reports=reports.filter(r=>r.month!==reportMonth||r.auto)
  buildLastReport(day())
- if(save())render()
+ if(save()){reportFailed=false;render()}
 }
 async function copyReport(){
  const t=$('reportText')
@@ -1305,10 +1488,14 @@ function checklistItems(c){
  return [c.open,c.pending,c.carry,c.lateAll,c.floating,c.done,c.future,c.due]
 }
 function monthJump(m=day().slice(0,7),tab=0){
+ if(typeof linkAnalysisMonth==='function')linkAnalysisMonth()
+ if(m<=day().slice(0,7))reportMonth=m
  checkMonth=m;checkTab=tab;checkPerson='';checkModule='';pageSlice=0;page=9;render()
 }
 function changeCheck(m,tab=0){
  if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(m)){render();return}
+ if(typeof linkAnalysisMonth==='function')linkAnalysisMonth()
+ if(m<=day().slice(0,7))reportMonth=m
  checkMonth=m;checkTab=tab;pageSlice=0;render()
 }
 function home15(){
@@ -1569,11 +1756,11 @@ async function attach15(d,file){
  for(let n=0;n<bytes.length;n+=16384)binary+=String.fromCharCode(...bytes.subarray(n,n+16384))
  Object.assign(d,{filename:file.name,hash,size:bytes.length,payload:btoa(binary)})
 }
-function clearImport(){importToken++;importState=null;importMessage='';importFail='';render()}
+function clearImport(){if(importState?.raw&&!confirm("清除当前表格和未提交的修改？"))return;importToken++;importState=null;importMessage='';importFail='';render()}
 function dropFile(kind,arg,file){
  if(!file)return
- if(kind==='import'){if(page!==7)go(7);openImport(file);return}
- if(kind==='ao'){const k=Number(arg)||0;if(page!==7){go(7)}aoOpen=true;aoFile(k,file);return}
+ if(kind==='import'){if(page!==7)go(7);if(page===7)openImport(file);return}
+ if(kind==='ao'){const k=Number(arg)||0;if(page!==7){go(7)}if(page!==7)return;aoOpen=true;aoFile(k,file);return}
  if(kind==='doc'){if(!$('memberDialog').open)docEditor();applyDocFile(file);return}
 }
 function docFileCardHTML(file){
@@ -1637,7 +1824,7 @@ function storagePanel(){
  try{
   const x=desk('stats')
   let paths=null;try{paths=desk('paths')}catch{}
-  const pathInfo=paths?'<div class="callout" style="overflow-wrap:anywhere"><b>当前版本 v'+esc(paths.version||'2.0.0-beta.11')+'</b><br>程序目录：'+esc(paths.app||'—')+'<br>数据目录：'+esc(paths.data||'—')+'<br><small>如桌面仍有旧版本入口，请删除旧快捷方式，只保留 v2.0.0-beta.11 新入口；旧数据目录不要手动删除。</small></div>':''
+  const pathInfo=paths?'<div class="callout" style="overflow-wrap:anywhere"><b>当前版本 v'+esc(paths.version||deskVersion)+'</b><br>程序目录：'+esc(paths.app||'—')+'<br>数据目录：'+esc(paths.data||'—')+'<br><small>旧快捷方式可在侧栏底部整理。请保留旧数据目录。</small></div>':''
   const warning=x.over?'受保护的恢复点超过自动配额，需调整配额。':x.free<5368709120?'剩余空间不足 5 GB，建议尽快腾出空间。':x.free<10737418240?'剩余空间不足 10 GB，请关注容量。':''
   let upgradeNote=''
   try{const u=desk('upgradeDiff');if(u&&u.diff)upgradeNote='<p class="muted">版本升级基线对比（'+esc(u.from||'legacy')+' → '+esc(u.to)+'）：'+(u.diff.hasChanges?'数量变化 '+u.diff.countChanges+' 项，金额变化 '+u.diff.amountChanges+' 项。':'数量与金额未发现变化。')+'</p>'}catch{}
