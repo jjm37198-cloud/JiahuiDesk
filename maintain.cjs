@@ -20,7 +20,8 @@ if(original!==output){
 }
 if(!process.argv.includes('--sync')){
  for(const file of pkg.build.files){
-  if(file.includes('*'))continue
+  if(file==='vendor/**/*')continue
+  if(file.includes('.fixture.')||file.includes('*'))throw Error('安装包禁止包含测试样本或未审核通配符')
   if(!fs.existsSync(path.join(__dirname,file)))throw Error('打包文件缺失 '+file)
   if(!/\.c?js$/.test(file))continue
   const r=spawnSync(process.execPath,['--check',file],{cwd:__dirname,stdio:'inherit'})

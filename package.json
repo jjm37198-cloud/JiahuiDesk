@@ -1,6 +1,6 @@
 {
   "name": "jm-accounting-desk",
-  "version": "2.0.0-beta.16",
+  "version": "2.0.0",
   "private": true,
   "description": "佳慧个人工作台",
   "author": "JM",
@@ -21,7 +21,7 @@
   },
   "build": {
     "appId": "com.jm.accountingdesk.trial18",
-    "productName": "佳慧个人工作台 融合试用版",
+    "productName": "佳慧个人工作台",
     "directories": {
       "output": "release"
     },

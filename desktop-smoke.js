@@ -1,4 +1,5 @@
 (async()=>{
+   if(demo||key()!=='deskV1'||document.getElementById('mode')||typeof switchMode!=='undefined')throw Error('正式版启动库或入口异常')
    await fusionCheck()
    if(document.getElementById('versionBadge').textContent!=='v'+desk('paths').version)throw Error('版本显示不一致')
    document.querySelector('#nimport').click()

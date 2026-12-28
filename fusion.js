@@ -51,7 +51,7 @@ let lastGroup=''
 side.innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i>佳慧个人工作台</div>'+navItems.map(n=>{
  const head=n.g!==lastGroup?'<small>'+n.g+'</small>':'';lastGroup=n.g
  return head+'<button id="n'+n.k+'" title="'+n.l+'" data-ui-click="jump(\''+n.k+'\')">'+icon(n.i)+n.l+'</button>'
-}).join('')+'<div class="version"><small>融合试用版 v'+esc(VERSION)+'</small><button type="button" data-ui-click="organizeShortcuts()">整理旧快捷方式</button></div>'
+}).join('')+'<div class="version"><small>正式版 v'+esc(VERSION)+'</small><button type="button" data-ui-click="organizeShortcuts()">整理旧快捷方式</button></div>'
 const sections={
  today:['1','0','2','3','6','4'],monthly:['9','8'],backup:['5','audit'],
  import:['7','center','ao'],payments:['payments','payables','ap'],
@@ -79,8 +79,7 @@ function mark(k){
  sectionNav(nav,active)
  side.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.id==='n'+nav))
  const parentTitle=sections[nav]?navItems.find(n=>n.k===nav)?.l:''
- $('crumb').textContent=(demo?'示例库':'融合试用库')+' / '+(parentTitle?parentTitle+' / ':'')+(tabTitles[k]||names[k]||'')
- $('mode').textContent=demo?'返回个人库':'查看示例'
+ $('crumb').textContent=(demo?'示例库':'个人库')+' / '+(parentTitle?parentTitle+' / ':'')+(tabTitles[k]||names[k]||'')
 }
 window.hasEngineeringModal=()=>engineeringModal
 window.fusionActiveKey=()=>active
@@ -104,7 +103,7 @@ function dataCenter(){
  card('ao','安哥拉双表核对','同一截止月份的年初累计余额表与明细账。差异可导出，修正后重新提交。')+'</div>'+
  '<div class=split>'+card('data','工程台账导入','先建项目和供应商，再录合同、进度、应付与付款。')+
  card('5','备份与恢复','恢复会替换个人库，请先预览、核对变动并填写原因。')+'</div>'+
- '<article><h3>批量表格导入</h3><p>所有台账统一从对应业务页右上角「导入 Excel / 粘贴」进入；也可以先到统一导入页选择目标台账。系统会锁定当前台账，避免导错表。</p><div class=row>'+button('统一表格导入',"jump('import')",'primary')+button('工程数据与导入',"jump('data')")+button('导出工程测试模板包',"exportTestTemplates()")+'</div></article>'
+ '<article><h3>批量表格导入</h3><p>所有台账统一从对应业务页右上角「导入 Excel / 粘贴」进入；也可以先到统一导入页选择目标台账。系统会锁定当前台账，避免导错表。</p><div class=row>'+button('统一表格导入',"jump('import')",'primary')+button('工程数据与导入',"jump('data')")+button('导出工程导入模板包',"exportTestTemplates()")+'</div></article>'
 }
 const positions=new Map()
 function jump(k,pid,record){
@@ -147,7 +146,7 @@ window.fusionLoad=()=>{
  frame.src='engineering.html'
  box.replaceChildren(frame)
  const current=frame
- setTimeout(()=>{if(frame===current&&!info)home.textContent='工程页加载失败，请重启试用版。'},18000)
+ setTimeout(()=>{if(frame===current&&!info)home.textContent='工程页加载失败，请重启工作台。'},18000)
 }
 function evidenceDialog(groups,source,onOk,onCancel){
  const modal=document.createElement('dialog')
@@ -525,7 +524,7 @@ function summary(k){
  riskPage=Math.min(riskPage,Math.max(0,Math.ceil(visible.length/25)-1))
  const metric=(label,n,h,to,c)=>'<button class=metric style="--c:'+c+'" data-ui-click="jump(\''+to+'\',\'\')">'+label+'<strong>'+n+'</strong><small>'+h+'　↗</small></button>'
  const bar=(label,n,c)=>'<div class=line><b>'+label+'</b>'+n+'%</div><div class=meter><div style="background:'+c+';width:'+Math.max(0,Math.min(100,n))+'%"></div></div>'
- home.innerHTML='<div class=line><b><h1>'+(risk?'异常检查中心':'佳慧，今天先处理什么？')+'</h1></b><span>'+now.toLocaleDateString('zh-CN',{dateStyle:'full'})+'</span></div><div class=muted>'+(risk?'全部工程 · 跟进完成后仍保留未消除的业务异常。':'工作与工程全局汇总 · 数据保存在本机。')+'</div>'+(risk?riskTabs():'<div class=line>'+button('新建事项','edit()','primary')+button('导入表格',"jump(7)")+button('月度检查',"jump(9)")+button('应付分析',"jump(\'ap\')")+'</div>'+focusList(open,day,now.toTimeString().slice(0,5))+safetyPanel()+'<details id="startGuide" '+(!data.length&&!batches.length&&!projects||$('startGuide')?.open?'open':'')+'><summary>入门指南与自测</summary>'+wizardCard()+'</details>')+'<div class=grid>'+
+ home.innerHTML='<div class=line><b><h1>'+(risk?'异常检查中心':'佳慧，今天先处理什么？')+'</h1></b><span>'+now.toLocaleDateString('zh-CN',{dateStyle:'full'})+'</span></div><div class=muted>'+(risk?'全部工程 · 跟进完成后仍保留未消除的业务异常。':'工作与工程全局汇总 · 数据保存在本机。')+'</div>'+(risk?riskTabs():'<div class=line>'+button('新建事项','edit()','primary')+button('导入表格',"jump(7)")+button('月度检查',"jump(9)")+button('应付分析',"jump(\'ap\')")+'</div>'+focusList(open,day,now.toTimeString().slice(0,5))+safetyPanel()+'<details id="startGuide" '+(!data.length&&!batches.length&&!projects||$('startGuide')?.open?'open':'')+'><summary>入门指南</summary>'+wizardCard()+'</details>')+'<div class=grid>'+
  metric('未完成事项',open.length,late.length+' 项已逾期','0','#2563eb')+metric('工程形象进度',sum.a+'%',projects+' 个项目档案','progress','#00998a')+metric('账面确认进度',sum.b+'%',pending+' 条进度待确认','progress','#7450db')+metric('需核查异常',issues.length,issues.filter(x=>x.view==='payables').length+' 组应付风险','risk','#e38b23')+'</div>'+
  (risk?'':'<div class=split><article><div class=line><b><h3>近期工作</h3></b><button class=link data-ui-click="jump(0)">全部事项 →</button></div>'+ (open.slice(0,4).map(t=>'<div class=entry><div>'+esc(t.title)+'<small>'+esc(t.module)+' · '+esc(t.owner)+'</small></div><span class="'+(late.includes(t)?'flag':'')+'">'+esc(t.due||'未排期')+'</span><button data-ui-click="task('+t.i+')">办理</button></div>').join('')||'暂无待办')+'</article><article><div class=line><b><h3>工程与账面</h3></b><button class=link data-ui-click="jump(\'progress\',\'\')">进度监控 →</button></div><p class=muted>各工作项最新累计 · 按计划不含税宽扎加权，含待确认</p>'+bar('形象进度',sum.a,'#089b8d')+bar('账面进度',sum.b,'#7555de')+'<hr><div class=line><button data-ui-click="jump(\'ao\')">安哥拉双表核对</button><button data-ui-click="jump(\'payables\',\'\')">供应商应付比对</button></div></article></div>')+
  '<article><div class=line><b><h3>工程、资产与付款异常</h3></b>'+(risk?'<select id="kind" data-ui-change="changeRisk(this.value);summary(\'risk\')"><option value=all>全部异常</option><option value=contracts>合同到期</option><option value=payments>发票与核销</option><option value=assets>资产异常</option><option value=progress>进度偏差</option><option value=payables>付款风险</option></select>':'<button class=link data-ui-click="jump(\'risk\')">查看全部 →</button>')+'</div><p class=muted>形象与账面相差至少 10 个百分点，或超付、长期预付。按最早付款日期提示，实际账龄需复核。</p>'+
@@ -550,10 +549,9 @@ function wizardCard(){
   {t:'办理日常工作',d:'把待办安排到今日，到期会提醒。',done:hasTasks&&!openCount,btn:'看工作',act:"jump('1')"},
   {t:'备份数据',d:'导出完整 JSON，或设置第二目录自动备份。',done:backed,btn:'去备份',act:"jump('backup')"}
  ]
- return '<article class="wizard"><div class="wizard-head"><b>4 步开始使用</b><span class="muted">'+(demo?'当前是示例库，可先熟悉再切换':'按顺序完成，随时可回来查看')+'</span></div>'+
-  (demo?'<div class="demo-banner">当前展示的是示例数据，不会写入你的真实账本。<button data-ui-click="switchMode()">切换到我的数据</button></div>':'')+
+ return '<article class="wizard"><div class="wizard-head"><b>4 步开始使用</b><span class="muted">'+'按顺序完成，随时可回来查看'+'</span></div>'+
   '<div class="wizard-steps">'+steps.map((x,i)=>'<div class="wizard-step'+(x.done?' done':'')+'"><span class="wstep-no">'+(x.done?'✓':(i+1))+'</span><div class="txt"><b>'+x.t+'</b><small>'+x.d+'</small></div><button data-ui-click="'+x.act+'">'+x.btn+'</button></div>').join('')+'</div>'+
-  '<div class="wizard-actions"><button data-ui-click="openSelfTest()">功能自测与版本信息</button><button data-ui-click="exportTestTemplates()">导出工程测试模板包</button></div></article>'
+  '<div class="wizard-actions"><button data-ui-click="openSelfTest()">版本与存储信息</button><button data-ui-click="exportTestTemplates()">导出工程导入模板包</button></div></article>'
 }
 function openSelfTest(){
  let pathInfo='',safetyInfo='',extra=''
@@ -565,9 +563,9 @@ function openSelfTest(){
  const modal=document.createElement('dialog')
  modal.id='selfTestDialog'
  modal.style.cssText='max-width:620px;padding:22px;border:0;border-radius:16px'
- modal.innerHTML='<h2>功能自测与版本信息</h2>'+
+ modal.innerHTML='<h2>版本与存储信息</h2>'+
   '<div class="kv"><span>当前版本</span><b>v'+esc(VERSION)+'</b></div>'+
-  '<div class="kv"><span>当前库</span><b>'+(demo?'示例库':'融合试用库')+'</b></div>'+
+  '<div class="kv"><span>当前库</span><b>'+(demo?'示例库':'个人库')+'</b></div>'+
   '<div class="kv"><span>项目档案</span><b>'+(info&&info.projects!=null?esc(info.projects):'—')+' 个</b></div>'+
   '<div class="kv"><span>财务对账</span><b>'+esc(rec)+'</b></div>'+
   '<div class="kv"><span>记录历史</span><b>业务表每行「历史」可查看差异并恢复</b></div>'+
@@ -576,7 +574,7 @@ function openSelfTest(){
   '<div class="kv"><span>数据目录</span><b style="overflow-wrap:anywhere">'+esc(pathInfo.data||'—')+'</b></div>'+
   '<div class="kv"><span>备份状态</span><b>'+(safetyInfo&&safetyInfo.last?'最近手动 '+(safetyInfo.last?new Date(safetyInfo.last).toLocaleString('zh-CN'):''):'尚未手动备份')+'</b></div>'+
   '<p class="muted">侧栏底部可整理旧快捷方式，原程序和数据库会保留。数据目录显示的就是新版本实际使用位置。</p>'+
-  '<div class="row" style="margin-top:12px"><button data-ui-click="exportTestTemplates()">导出工程测试模板包</button>'+(demo?'<button data-ui-click="switchMode()">切换到我的数据</button>':'')+'<form method="dialog" style="display:inline"><button class="primary">关闭</button></form></div>'
+  '<div class="row" style="margin-top:12px"><button data-ui-click="exportTestTemplates()">导出工程导入模板包</button>'+'<form method="dialog" style="display:inline"><button class="primary">关闭</button></form></div>'
  modal.addEventListener('close',()=>modal.remove())
  document.body.appendChild(modal)
  modal.showModal()

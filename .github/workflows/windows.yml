@@ -27,3 +27,24 @@ jobs:
           path: release/AccountingDesk-Setup-*.exe
           if-no-files-found: error
           retention-days: 14
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v2.0.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish verified Windows installer and import guide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -n AccountingDesk-Windows-x64
+          exe=AccountingDesk-Setup-2.0.0.exe
+          test -s "$exe"
+          gh api "repos/$GH_REPO/contents/Import-SOP.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > Import-SOP.md
+          grep -q '数据导入操作手册' Import-SOP.md
+          sha256sum "$exe" > SHA256SUMS.txt
+          gh release create v2.0.0 "$exe" SHA256SUMS.txt Import-SOP.md --target "$GITHUB_SHA" --title '佳慧个人工作台 V2.0.0 · Windows x64' --notes '安装前先导出完整 JSON 备份，退出旧版后覆盖安装。正式版直接进入个人库，保留原数据目录。安装包未签名，请核对 SHA256SUMS.txt。[查看用友 U9 数据导入操作手册](https://github.com/jjm37198-cloud/JiahuiDesk/blob/v2.0.0/Import-SOP.md)。'

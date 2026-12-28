@@ -1,6 +1,6 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path')
-const identity=Object.freeze({appId:'com.jm.accountingdesk.trial18',exe:'AccountingDesk',product:'佳慧个人工作台 融合试用版',suffix:'-Trial18'})
+const identity=Object.freeze({appId:'com.jm.accountingdesk.trial18',exe:'AccountingDesk',product:'佳慧个人工作台',suffix:'-Trial18'})
 const legacy=['-Trial17','-Trial16','']
 function profile(base){
  const root=base+identity.suffix

@@ -14,9 +14,9 @@ for(let demo of [true,false]){
  const run=()=>{while(events.length)events.shift()()}
  const ui={}
  A.document.addEventListener=(name,fn)=>ui[name]=fn
- for(const f of ['vendor/sax.js','workbook.js','aoa.js','input.js','app.js','fusion.js','ui-events.js'])A.run(fs.readFileSync(f,'utf8'))
+ for(const f of ['vendor/sax.js','workbook.js','aoa.js','input.js','legacy-demo.fixture.js','app.js','fusion.js','ui-events.js'])A.run(fs.readFileSync(f,'utf8'))
  A.get('engineering').child.contentWindow=E
- runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
+ E.run(fs.readFileSync('legacy-engineering.fixture.js','utf8'));runHtml(E,fs.readFileSync('engineering.html','utf8').replace('DB=initial||blankDB();',"DB=initial||(example?seedDB():blankDB());if(!initial&&example)DB.progress[2].confirmStatus='待确认'"));run()
  const dispatch=(event,action,value)=>ui[event]({target:{closest:()=>({value,getAttribute:()=>action})}})
  assert.equal(A.run(`esc("a'b<>&")`),"a&#39;b&lt;&gt;&amp;")
  dispatch('click','go(1)');assert.equal(A.run('page'),1)
@@ -271,9 +271,9 @@ if(!demo){
  E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
  E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
  const flush=()=>{while(events.length)events.shift()()}
- for(const file of ['vendor/sax.js','workbook.js','aoa.js','input.js','app.js','fusion.js'])A.run(fs.readFileSync(file,'utf8'))
+ for(const file of ['vendor/sax.js','workbook.js','aoa.js','input.js','legacy-demo.fixture.js','app.js','fusion.js'])A.run(fs.readFileSync(file,'utf8'))
  A.get('engineering').child.contentWindow=E
- runHtml(E,fs.readFileSync('engineering.html','utf8'));flush()
+ E.run(fs.readFileSync('legacy-engineering.fixture.js','utf8'));runHtml(E,fs.readFileSync('engineering.html','utf8').replace('DB=initial||blankDB();',"DB=initial||(example?seedDB():blankDB());if(!initial&&example)DB.progress[2].confirmStatus='待确认'"));flush()
  A.FormData=class extends Map{constructor(){super([['title','保留输入'],['status','进行中'],['module','账务审核']])}}
  A.run('edit()')
  const submit=()=>A.get('editor').onsubmit({preventDefault(){}})

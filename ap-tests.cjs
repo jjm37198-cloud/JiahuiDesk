@@ -12,9 +12,9 @@ for(let demo of [true,false]){
  E.parent={postMessage:m=>events.push(()=>listeners.get(A)({data:m,source:E}))}
  E.postMessage=m=>events.push(()=>listeners.get(E)({data:m,source:E.parent}))
  const run=()=>{while(events.length)events.shift()()}
- for(const f of ['vendor/sax.js','workbook.js','aoa.js','input.js','app.js','fusion.js'])A.run(fs.readFileSync(f,'utf8'))
+ for(const f of ['vendor/sax.js','workbook.js','aoa.js','input.js','legacy-demo.fixture.js','app.js','fusion.js'])A.run(fs.readFileSync(f,'utf8'))
  A.get('engineering').child.contentWindow=E
- runHtml(E,fs.readFileSync('engineering.html','utf8'));run()
+ E.run(fs.readFileSync('legacy-engineering.fixture.js','utf8'));runHtml(E,fs.readFileSync('engineering.html','utf8').replace('DB=initial||blankDB();',"DB=initial||(example?seedDB():blankDB());if(!initial&&example)DB.progress[2].confirmStatus='待确认'"));run()
  console.log('ready',demo,A.get('fh').innerHTML.length,E.api.info().projects)
  A.jump('ap');run()
  assert(!A.get('fh').hidden&&A.get('fh').innerHTML.includes('应付账款分析'))

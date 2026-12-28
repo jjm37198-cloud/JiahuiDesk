@@ -38,7 +38,7 @@ for(const [name,src] of [['index.html',index],['app.js',app],['fusion.js',fusion
 // 工程页：导入锁定/模板、核心列与历史、数据中心折叠
 assert(eng.includes("locked:!!target,file:null,fileError:''"),'导入锁定')
 assert(eng.includes('导入目标已锁定：'))
-assert(eng.includes('下载当前台账模板 .xlsx')&&eng.includes('导出工程测试模板包')||eng.includes('导出全部模板'))
+assert(eng.includes('下载当前台账模板 .xlsx')&&eng.includes('导出工程导入模板包')||eng.includes('导出全部模板'))
 assert(eng.includes("if(['projects','suppliers','contracts','payments','payables','progress','cip','assets','documents'].includes(entKey))"),'导入白名单')
 assert(eng.includes('CORE_COLS={')&&eng.includes('openRecordHistory(')&&eng.includes('>历史</button>'))
 assert(eng.includes('<details class="danger-zone">')&&eng.includes('<details class="note-fold">'))
@@ -83,13 +83,13 @@ for(const demo of [true,false]){
  // 12 导航与版本
  const side=A.get('side').innerHTML
  for(const k of navKeys)assert(side.includes('id="n'+k+'"'),'侧栏 '+k)
- assert(side.includes('融合试用版 v'+pkg.version)&&side.includes('整理旧快捷方式'))
+ assert(side.includes('正式版 v'+pkg.version)&&side.includes('整理旧快捷方式'))
 
  // 首页 4 步向导、自测与示例库提示
  const home=()=>A.get('fh').innerHTML
  assert(home().includes('4 步开始使用'),'首页向导')
- assert(home().includes('功能自测与版本信息')&&home().includes('导出工程测试模板包'))
- if(demo){assert(home().includes('当前展示的是示例数据')&&home().includes('切换到我的数据'))}
+ assert(home().includes('版本与存储信息')&&home().includes('导出工程导入模板包'))
+ assert.equal(A.run('key()'),'deskV1');assert(!index.includes('switchMode')&&!home().includes('示例库')&&!eng.includes('resetDemo'))
  if(!demo){
   assert(home().includes('导出 JSON')&&home().includes('备份测试告警')&&home().includes('新增已达 30 条'))
  }
@@ -157,6 +157,6 @@ for(const demo of [true,false]){
   E.run("renderView('"+v+"')")
   assert(typeof E.get('content').innerHTML==='string')
  }
- console.log('PASS Beta10',demo?'demo':'personal','theme, 12-nav, wizard, tabs, locked import and file card')
+ console.log('PASS Beta10',demo?'legacy preference ignored':'personal','theme, 12-nav, wizard, tabs, locked import and file card')
 }
 console.log('PASS Beta10 unified experience and regression guard')

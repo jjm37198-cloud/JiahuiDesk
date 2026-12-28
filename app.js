@@ -2,8 +2,8 @@ const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&am
 const icon=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[n]+'"/></svg>',pages=['首页总览','日常工作','项目管理','团队管理','工作复盘','数据备份','周期工作','Excel 导入','工作月报','月度检查','固定资料库'],mods=['账务审核','台账归集','台账核对','经营分析报表','SAP项目','项目会议','项目笔记','项目待办事项','会议纪要','阶段成果','考评','工作检查','知识分享','模块掌握情况'],group=m=>mods.indexOf(m)<4?1:mods.indexOf(m)<10?2:3,states=['待开始','进行中','已完成'],pri=['高','中','低'],colors=['#7255ea','#347be6','#149974','#e65763','#de891c','#74809a'],tone=i=>'--c:'+colors[i]+';--bg:'+colors[i]+'14',day=(n=0)=>{let d=new Date();d.setDate(d.getDate()+n);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)},now=()=>new Date().toLocaleString('zh-CN',{hour12:false})
 const deskVersion=(()=>{try{return desk('paths')?.version||'开发版'}catch{return '开发版'}})()
 if($('versionBadge'))$('versionBadge').textContent='v'+deskVersion
-let demo=desk('read','personal')!=='1',page=0,f={focus:0},data=[],draft=null
-const key=()=>demo?'exampleV1':'deskV1',seed=()=>['审核本月费用报销凭证','核对应收账款明细与总账','整理 SAP 蓝图评审会议纪要','汇总各部门费用台账','编制月度经营分析报表','检查固定资产盘点表','确认 SAP 科目映射关系','分享月末结账检查清单','归档银行回单','复核上月结账凭证','完成项目阶段验收','更新团队分工表'].map((title,i)=>({id:'s'+i,title,module:mods[[0,2,8,1,3,11,7,12,1,0,9,13][i]],project:[2,6,10].includes(i)?'SAP项目':i===5?'资产盘点':'月度结账',owner:['我','林悦','陈明','我'][i%4],due:day([-1,0,0,1,2,3,4,6,-1,-2,-3,-4][i]),priority:pri[[0,0,1,1,0,2,1,2][i]??1],status:states[i>=8?2:i%2],done:i>=8?day(7-i):'',created:day(-7),history:''}))
+let demo=typeof legacyTestSpace==='function' && legacyTestSpace(),page=0,f={focus:0},data=[],draft=null
+const key=()=>demo?'exampleV1':'deskV1'
 // 人员和任务一起存储，个人与示例各有独立名单。
 let members=[], showArchive=false
 const grades=['未接触','了解','基本掌握','熟练','可指导他人']
@@ -100,25 +100,6 @@ function memberEdit(i=-1,inline=false){
  p.showModal()
 }
 
-function enrichExamples(){
- const period=day().slice(0,7)
- Object.assign(data[0],{period,voucher:'记-0081',account:'管理费用',issue:'缺少出差审批单',verdict:'待补件'})
- Object.assign(data[1],{flow:'待我复核',period,partner:'远山商贸',currency:'CNY',book:'128600.50',actual:'128500.50',diff:'-100.00',reason:'待核对银行手续费'})
- Object.assign(data[2],{meeting:day()+'T10:00',attendees:'陈明、林悦',decision:'本周完成科目映射复核。',action:'汇总待确认的科目清单'})
- Object.assign(data[3],{owner:'林悦',flow:'待反馈',nextCheck:day(),period,source:'费用明细表',company:'总部',missing:'市场部差旅明细'})
- Object.assign(data[4],{due:day(),period,metric:'管理费用率',analysis:'差旅费用环比上升，需复核出差批次。'})
- Object.assign(data[5],{owner:'陈明',flow:'待整改',nextCheck:day(),inspector:'我',issue:'两台设备需要核实保管人',action:'联系使用部门补签盘点表。'})
- Object.assign(data[6],{flow:'待我复核',status:states[1],action:'与实施顾问核对成本中心编码。'})
- Object.assign(data[7],{content:'结账前的核对顺序与常见异常'})
- Object.assign(data[2],{status:states[2],done:day()})
- Object.assign(data[9],{period,voucher:'记-0077',account:'财务费用',verdict:'通过',review:'先检查凭证附件，再集中复核金额。'})
- Object.assign(data[10],{stage:'需求调研',deliverable:'业务现状清单',verdict:'已确认'})
- for(const m of members){
-  if(m.name==='林悦')Object.assign(m,{role:'往来会计',skills:[[mods[2],'熟练'],[mods[3],'基本掌握'],[mods[0],'了解']]})
-  if(m.name==='陈明')Object.assign(m,{role:'项目会计',skills:[[mods[4],'熟练'],[mods[1],'基本掌握'],[mods[8],'可指导他人']]})
- }
- projects=[{name:'SAP项目',goal:'梳理财务业务流程，完成科目映射及上线验收。',lead:'陈明',target:day(28),state:'进行中',phase:'蓝图设计'}]
-}
 
 let engineering;
 const viewMemory=new Map()
@@ -156,10 +137,6 @@ function stateJSON(candidate=engineering){
 function save(source,onFailure,evidence){pruneDeadlineLog();if(write(key(),stateJSON(),source,evidence))return true;if(onFailure)onFailure();else load();return false}
 
 
-function switchMode(){
- if(typeof window!=='undefined'&&window.hasEngineeringModal?.()){alert('请先保存或关闭工程窗口');return}
- if(!allowLeave()||(pendingImport()&&!confirm('切换工作库将清除未提交的导入，仍要切换？')))return
- if(!write('personal',demo?'1':'0'))return;demo=!demo;page=0;f={focus:0};load();generateCycles(true);render();checkReminder()}
 
 const opts=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join(''),late=r=>r.status!==states[2]&&r.due&&(r.due<day()||r.due===day()&&r.clock&&r.clock<=new Date().toTimeString().slice(0,5)),unique=k=>[...new Set([...(k==='owner'?members.filter(m=>!m.archived).map(m=>m.name):[]),...data.map(r=>r[k]).filter(Boolean)])],filter=(k,title,a)=>'<select aria-label="'+title+'" data-ui-change="f.'+k+'=this.value;render()"><option value="">'+title+'</option>'+opts(a,f[k])+'</select>'
 // 各工作区只共享记录和筛选条件。页面操作有各自的默认模块。
@@ -537,8 +514,8 @@ function appTabs(page){
 }
 function render(){
  if(typeof fusionPersonal==="function")fusionPersonal(page);
- if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" data-ui-click="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>融合版 v'+esc(deskVersion) +'</small>'
- $('crumb').textContent='独立试用库　 /　 '+pages[page];$('mode').textContent=demo?'示例模式 · 开始使用':'查看示例'
+ if(typeof fusionPersonal!=='function')$('side').innerHTML='<div class="row brand"><i id=logo>'+icon(0)+'</i><strong>佳慧个人工作台</strong></div>'+[0,1,2,3,9,10,6,7,8,4,5].map(i=>(i===0?'<small>工作空间</small>':i===9?'<small>常用工具</small>':i===4?'<small>记录与设置</small>':'')+'<button class="'+(page===i?'on':'')+'" data-ui-click="go('+i+')">'+icon([1,2,3,4,5,6,8,6,5,2,3][i])+pages[i]+'</button>').join('')+'<small class=version>正式版 v'+esc(deskVersion) +'</small>'
+ $('crumb').textContent='个人库　 /　 '+pages[page]
  const shortcut=page===10?plus('添加资料','docEditor()'):page===9?button('预览月度提醒','showReminder(true)')+plus('新建事项','edit()'):page===6?plus('新建规则','openRule()'):page===4?button('生成工作月报','go(8)','primary'):page===1?button('Excel 导入','go(7)','quick'):page===3?plus('添加人员','memberEdit()'):page===2?plus('新建项目','projectInfo()'):page===0?button('添加人员','memberEdit()','quick')+button('分配工作','delegateTask()','quick'):''
  const create=page>=4||page===3?'':plus(page===0?'新建事项':newNames[currentModule()],'edit()',page===0||page===1?'primary':'')
  const hints=[new Date().toLocaleDateString('zh-CN',{dateStyle:'full'}),'按业务类型录入和核对财务明细','选择项目，跟进任务和阶段成果','维护分工，记录考评与检查结果','按完成日期回顾工作和下一步计划','管理本机快照与导出文件','设置重复规则，自动安排例行工作','将工作事项、凭证明细和科目余额分别归集','选择月份，生成可编辑的主管工作总结','按截止月份检查工作，跟进未完成事项','集中查阅制度、模板、操作手册和常用链接']
@@ -978,12 +955,7 @@ function template14(samples=false){
  ]
  return keys14.map((keys,i)=>({name:kinds14[i],rows:[keys.map(k=>labels14[k]),...(samples?examples[i].map(row=>keys.map(k=>row[k]??'')):[])],widths:keys.map(k=>['title','note','summary','reason','review'].includes(k)?32:18),text:keys.map((k,j)=>['period','voucher','code','line','ext'].includes(k)?j:-1).filter(j=>j>=0),money:keys.map((k,j)=>moneyKeys.includes(k)?j:-1).filter(j=>j>=0)}))
 }
-function importTemplate(example){exportWorkbook(example?'示例数据-仅供试用':'佳慧个人工作台导入模板',template14(example))}
-function trySample(){
- if(!demo)return
- const bytes=WorkbookIO.workbook(template14(true))
- return openImport({name:'本月示例数据.xlsx',size:bytes.length,arrayBuffer:async()=>bytes})
-}
+function importTemplate(example){exportWorkbook(example?'导入格式参考':'佳慧个人工作台导入模板',template14(example))}
 const rowHead=['源行','日期','凭证','科目','供应商','币种','口径','原因','上行余额','借方','贷方','应有余额','表内余额','表内减应有']
 let aoFaults=[]
 function faultTable(){
@@ -1098,7 +1070,7 @@ function aoView(){
 function importView(){
  if(aoOpen)return aoView()
  const s=importState
- return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 年初累计 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+button('下载示例','importTemplate(true)')+(demo?button('直接载入示例','trySample()','primary'):'')+'</div>'+
+ return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 年初累计 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+'</div>'+
  '<div class="file-zone'+(s?.name?' has-file':'')+'" data-drop="import"><i>'+icon(6)+'</i><div><b>'+esc(s?.name?(s.working?'正在读取：':'✓ 已选文件：')+s.name:'Excel 工作簿或 CSV')+'</b><small>'+esc(s?.name?(s.size?prettyBytes(s.size)+' · ':'')+(s.error?'读取失败，可重新选择或拖入其他文件':s.working?'正在读取…':s.raw?'工作表 '+s.wb.names[s.sheet]+' · '+(s.raw.length-s.header-1)+' 行 · 请核对目标和字段':'请核对下方工作表'):'拖入文件到此处，或点击右侧选择。支持 .xlsx 和 .csv，最多 20 MB；文件仅在本机解析。')+'</small>'+(importFail?'<small class=danger>'+esc(importFail)+'</small>':'')+'</div>'+
  button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+(s?.name&&!s.working?button('清除','clearImport()'):'')+'<input hidden type=file id=importFile accept=".xlsx,.csv" data-ui-change="openImport(this.files[0])"></div>'+
  (importMessage?'<p class=callout role=status>'+esc(importMessage)+'</p>':'')+
@@ -1517,7 +1489,7 @@ function checkView(){
  return '<div class="row wrap15">'+button('上月','changeCheck(prevMonth(checkMonth))')+
  '<input type=month aria-label="检查月份" value="'+checkMonth+'" min="2000-01" max="2099-12" data-ui-change="changeCheck(this.value)">'+button('下月','changeCheck(prevMonth(checkMonth,1))')+button('回到本月','monthJump()','flat')+
  '<small class=push>'+(r.enabled?'每月 '+r.date+' 日 '+r.time+' 提醒':'已关闭自动提醒')+'</small>'+button('提醒设置','configReminder()','quick')+'</div>'+
- '<div class="row wrap15 deadlineStrip"><small>'+(demo?'示例模式仅供测试，不自动提醒。':r.timed===false?'单项到期提醒已关闭':'单项到期提醒已开启 · 按每条事项的截止日期和时刻提醒')+'</small><button id=deadlineTrial class="push quick" data-ui-click="startTrial()" '+(deadlineTrial?'disabled':'')+'>'+(deadlineTrial?'等待测试弹窗…':'10 秒测试提醒')+'</button></div>'+
+ '<div class="row wrap15 deadlineStrip"><small>'+(demo?'示例模式仅供测试，不自动提醒。':r.timed===false?'单项到期提醒已关闭':'单项到期提醒已开启 · 按每条事项的截止日期和时刻提醒')+'</small></div>'+
  '<div class="metrics14 checknums">'+nums.map(([label,n,i,note])=>'<div><small>'+label+'</small>'+button('<b>'+n+'</b>','changeCheck(checkMonth,'+i+')','flat')+'<small>'+note+'</small></div>').join('')+'</div>'+
  '<div class="panel checklist15"><div class="row wrap15"><h3>'+checkMonth+' 工作清单'+next+'</h3>'+button('导出当前清单','exportChecklist()','push')+'</div>'+
  '<nav class=strip>'+checklistItems(x).map((arr,i)=>button(checklistTabs[i]+' '+arr.length,'changeCheck(checkMonth,'+i+')',i===checkTab?'on':'')).join('')+'</nav>'+
@@ -1662,13 +1634,6 @@ function finishReminder(op){
 
 const fileTypes15=['pdf','docx','xlsx','pptx','jpg','jpeg','png','webp','txt','csv']
 const docGroups=['财务制度','操作手册','常用模板','月结流程','历史报表','岗位职责','其他']
-function sampleDocs(){
- return [
- ['月末结账检查清单','月结流程','关账、核对','1. 核对凭证及附件是否齐全。\n2. 比对银行对账单与台账，记录差异原因。\n3. 复核往来款与科目余额，跟进未结事项。\n4. 保存经营分析报表和本月复盘。'],
- ['SAP 导出核对要点','操作手册','SAP、凭证','记录公司代码、期间、账套及币种。\n导出后核对分录行数和借贷合计。\n科目编码保留前导零。'],
- ['团队工作交接记录','岗位职责','分工、交接','负责模块\n交接人及接收人\n当前进度与未结事项\n常用资料位置\n下一次检查日期']
- ].map(([title,category,tags,note],i)=>({title,category,tags,note,id:'demo-doc-'+i,star:i!==2,updated:day(),link:'',filename:'',hash:'',size:0}))
-}
 function readableSize(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'}
 function filteredDocs(){
  return docs.map((d,i)=>({d,i})).filter(({d})=>(!vaultStar||d.star)&&(!vaultType||d.category===vaultType)&&normalized([d.title,d.category,d.tags,d.note,d.filename,d.link].join(' ')).includes(normalized(vaultSearch)))
@@ -1828,7 +1793,7 @@ function storagePanel(){
   const warning=x.over?'受保护的恢复点超过自动配额，需调整配额。':x.free<5368709120?'剩余空间不足 5 GB，建议尽快腾出空间。':x.free<10737418240?'剩余空间不足 10 GB，请关注容量。':''
   let upgradeNote=''
   try{const u=desk('upgradeDiff');if(u&&u.diff)upgradeNote='<p class="muted">版本升级基线对比（'+esc(u.from||'legacy')+' → '+esc(u.to)+'）：'+(u.diff.hasChanges?'数量变化 '+u.diff.countChanges+' 项，金额变化 '+u.diff.amountChanges+' 项。':'数量与金额未发现变化。')+'</p>'}catch{}
-  p.innerHTML=pathInfo+'<div class="row wrap15"><h3>存储空间 · 试用库</h3>'+button('完整性检查','health16()','push quick')+button('财务对账','reconcile16()','push quick')+'</div>'+upgradeNote+'<div class=metrics14>'+
+  p.innerHTML=pathInfo+'<div class="row wrap15"><h3>存储空间 · 个人库</h3>'+button('完整性检查','health16()','push quick')+button('财务对账','reconcile16()','push quick')+'</div>'+upgradeNote+'<div class=metrics14>'+
   [['业务库（含资料）',x.db],['自动快照（去重后）',x.auto],['完整备份',x.full],['磁盘剩余',x.free]].map(([t,n])=>'<div><small>'+t+'</small><b style="font-size:20px">'+prettyBytes(n)+'</b></div>').join('')+'</div>'+
   (warning?'<p class=danger>'+warning+'</p>':'')+
   '<p>自动快照按块压缩，未变化的内容只保留一份。达到配额后优先清理较早的未锁定快照。最新一份、锁定项和完整备份受保护，实际占用可能超过配额。</p>'+

@@ -154,6 +154,7 @@ app.whenReady().then(async()=>{
  try{
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('无权访问')
  if(busy&&['apply16','restore','import','manual','pin16','op16','secondFolder','stopSecond','restoreRecord'].includes(op))throw Error('后台操作尚未完成')
+ if(['personal','exampleV1'].includes(k)&&['read','readState','write','reportOnly','draft16','openDocument','history'].includes(op))throw Error('正式版仅支持个人库')
  const applyRestore=()=>{
   if(!v?.reason?.trim()||!v.hash||!v.currentHash)throw Error('缺少恢复原因或未预览')
   const file=op==='restore'?k:path.basename(v.file||'JSON')

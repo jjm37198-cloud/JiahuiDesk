@@ -8,7 +8,7 @@ const {root,sources}=profile(base),stage=process.argv[2]
 const k='deskV1',id='jh-ci-upgrade-16'
 if(stage==='seed'){
  assert(!fs.existsSync(root)&&sources.length===0,'Refusing to seed an existing profile')
- const db=new Store(root,'2.0.0-beta.15')
+ const db=new Store(root,'2.0.0-beta.16')
  try{
   db.set(k,JSON.stringify({data:[{id,title:id,module:'台账核对',priority:'中',status:'进行中'}]}))
   db.copy('manual')
