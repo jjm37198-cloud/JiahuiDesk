@@ -997,18 +997,56 @@ async function aoFiles(slot,files){
    const header=rows.findIndex(r=>r.cells.some(c=>c?.text==='会计科目末级'))
    const meta=rows.slice(0,Math.max(0,header)).map(r=>r.cells.map(c=>c?.text).join('')).join('').replace(/\s/g,'')
    const types=['发生额及余额表','明细账'].map(t=>meta.includes(t))
-   if(types[0]===types[1])throw Error('无法唯一识别首表，请分别选择并人工复核')
+   if(types[0]===types[1])throw Error('无法唯一识别首表。无表头文件请分别在对应区域单独选择并人工指定列')
    const k=Number(types[1])
    if(pair[k])throw Error('选择了两份同类报表，请核对文件')
    const item=Angola.parse(rows,k)
    pair[k]={...item,name:file.name,sheet:w.names[0],kind:2-k,aoa:true,count:item.records.length}
   }
-  if(pair[0].end!==pair[1].end)throw Error('两表期间不一致')
+  if(pair[0].start!==pair[1].start||pair[0].end!==pair[1].end)throw Error('两表期间不一致')
   aoPair=pair;aoPreview();aoMsg='已识别两份表格，请核对文件与期间'
  }catch(e){
   if(epoch!==aoEpoch)return
   aoPair=[];aoResult=[];aoMsg=Array.from(files,f=>f.name).join('、')+' · '+e.message
  }finally{if(epoch===aoEpoch){aoBusy=false;render()}}
+}
+function aoMapDialog(rows,k,file,date1904=false){
+ if(!rows.length)throw Error('首表为空')
+ const letters=n=>n<26?String.fromCharCode(65+n):letters(Math.floor(n/26)-1)+letters(n%26)
+ const used=new Set()
+ for(const r of rows)r.cells.forEach((c,i)=>{if(c?.text)used.add(i)})
+ const cols=[...used].sort((a,b)=>a-b)
+ const sample=i=>rows.slice(0,4).map(r=>r.cells[i]?.text?.slice(0,28)||'—').join(' / ')
+ const options='<option value="">未指定</option>'+cols.map(i=>'<option value="'+i+'">'+letters(i)+' · '+esc(sample(i))+'</option>').join('')
+ const modal=document.createElement('dialog')
+ modal.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;padding:22px'
+ const fields=Object.entries(Angola.manualFields[k])
+ modal.innerHTML='<h2>无表头 · '+(k?'明细账':'发生额及余额表')+'人工复核</h2><p>'+esc(file.name)+' · 首表 '+rows.length+' 行。第一行即数据，列名后显示前四行样本。</p>'+
+ '<p>起始月 <input type=month id=aoFrom>　截止月 <input type=month id=aoTo></p>'+
+ '<p>科目名称、凭证类型可留空。'+(k?'日期选完整日期文本，或分别指定年、月、日。跨年不能只填月日。完整日期支持 Excel 日期或 YYYY-MM-DD 文本。':'')+'空金额按零处理，请确认列对应正确。</p>'+
+ '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px">'+fields.map(([j,label])=>'<label>'+label+'<select style="width:100%" id="aoCol'+j+'">'+options+'</select></label>').join('')+'</div>'+
+ '<p><label><input type=checkbox id=aoChecked> 我已核对起止月、科目、金额和未选列，确认本位币为宽扎，首表无表头。</label></p>'+
+ '<div class=danger role=alert></div><div class=row><button type=button>取消</button><button type=button class="primary push">按所选列预检</button></div>'
+ document.body.appendChild(modal)
+ return new Promise((resolve,reject)=>{
+  const [cancel,ok]=modal.querySelectorAll('button')
+  let result
+  modal.onclose=()=>{modal.remove();resolve(result)}
+  cancel.onclick=()=>modal.close()
+  ok.onclick=()=>{
+   try{
+    const columns={}
+    for(const [j] of fields){
+     const v=modal.querySelector('#aoCol'+j).value
+     if(v!=='')columns[j]=Number(v)
+    }
+    const start=modal.querySelector('#aoFrom').value,end=modal.querySelector('#aoTo').value
+    result=Angola.parse(rows,k,{columns,start,end,date1904,base:'AOA',confirmed:modal.querySelector('#aoChecked').checked})
+    modal.close()
+   }catch(e){modal.querySelector('[role=alert]').textContent=e.message}
+  }
+  try{modal.showModal()}catch(e){modal.remove();reject(e)}
+ })
 }
 async function aoFile(k,file){
  if(aoBusy&&!aoPending.size){alert('正在识别双表，请稍候');return}
@@ -1022,9 +1060,13 @@ async function aoFile(k,file){
  aoPair[k]=null;aoFail[k]=null;aoMsg='正在检查 '+file.name;render()
  try{
  const w=await WorkbookIO.openWorkbook(await file.arrayBuffer(),file.name)
- const item=Angola.parse(await w.rows(0),k)
+ const rows=await w.rows(0)
  if(stale())return
- if(aoPair[1-k]&&aoPair[1-k].end!==item.end)throw Error('两表期间不一致，请重新选择')
+ const header=rows.some(r=>r.cells.some(c=>c?.text==='会计科目末级'))
+ const item=header?Angola.parse(rows,k):await aoMapDialog(rows,k,file,w.date1904)
+ if(!item)throw Error('已取消无表头匹配，未写入')
+ if(stale())return
+ if(aoPair[1-k]&&(aoPair[1-k].start!==item.start||aoPair[1-k].end!==item.end))throw Error('两表期间不一致，请重新选择')
  aoPair[k]={...item,name:file.name,sheet:w.names[0],kind:2-k,aoa:true,count:item.records.length}
  aoFail[k]=null;aoMsg='';aoPreview()
  }catch(e){if(stale())return;aoPair[k]=null;aoFail[k]={name:file.name,error:e.message};aoMsg=''}
@@ -1044,10 +1086,10 @@ function submitPair(){
  const end=aoPair[0].end,old=batches.filter(t=>t.aoa&&t.end===end)
  const rev=Math.max(0,...old.map(t=>t.revision))+1
  if(aoPair.some(b=>b.records.length!==b.count)){alert("源表行数已变化，请重新选择");return}
- if(old.length&&aoPair.every(b=>JSON.stringify(b.records)===JSON.stringify(old.find(t=>t.kind===b.kind)?.records))){aoMsg='与当前版本完全相同，无需重复保存';render();return}
+ if(old.length&&aoPair.every(b=>Angola.startOf(old.find(t=>t.kind===b.kind))===Angola.startOf(b)&&JSON.stringify(b.records)===JSON.stringify(old.find(t=>t.kind===b.kind)?.records))){aoMsg='与当前版本完全相同，无需重复保存';render();return}
  const n=aoResult.filter(r=>r[4]!=='一致').length
  if(n||aoFaults.length){aoMsg='双表存在异常，请导出差异、修正源表后重新核对。未保存。';render();return}
- if(!confirm(end+' 年初累计，待核对 '+n+' 项。'+(old.length?'保存为新版本并保留旧版？':'确认保存两张表？')))return
+ if(!confirm(Angola.startOf(aoPair[0])+' 至 '+end+'，待核对 '+n+' 项。'+(old.length?'保存为新版本并保留旧版？':'确认保存两张表？')))return
  const group=uid()
  batches.unshift(...aoPair.map(b=>({...b,id:uid(),date:day(),time:now(),group,revision:rev})))
  if(save("双表导入",()=>batches.splice(0,2))){aoRead=true;aoHistory(0);aoMsg='已保存 '+end+' 第 '+rev+' 版';render()}
@@ -1057,20 +1099,20 @@ function aoExport(){
 }
 function aoView(){
  const seen=new Set(),n=aoResult.filter(r=>r[4]!=='一致').length
- return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>可一次选择或拖入两份文件，顺序不限。选择两份同年 1 月至当月的 .xlsx 首表。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
- [0,1].map(i=>{const b=aoPair[i],f=aoFail[i];return '<div class="file-zone'+(b?' has-file':'')+'" data-drop="ao:'+i+'"><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?('✓ 已选文件：'+b.name):f?('⚠ '+f.name):'待选择（可拖入文件）')+(b?'<small>截至 '+esc(b.end)+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':f?'<small class=danger>'+esc(f.error)+'</small>':'<small>拖入 .xlsx 到此处，或点击右侧选择</small>')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden multiple type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
+ return '<div class=panel><div class=row><h3>安哥拉往来核对</h3>'+button('重新选择','aoReset(true);render()','push')+button('返回常规导入','aoReset();render()')+'</div><p>两份 .xlsx 首表须起止月一致，可跨年。标准表可同时选择；无表头请分别选文件并手工匹配列。跨年明细须有明确年份。仅核对 2202、2241、1123，其他科目和汇总行跳过。每份最多 20 MB、5 万行。</p>'+
+ [0,1].map(i=>{const b=aoPair[i],f=aoFail[i];return '<div class="file-zone'+(b?' has-file':'')+'" data-drop="ao:'+i+'"><b>'+(i?'② 明细账':'① 发生额及余额表')+'</b><div>'+esc(b?('✓ 已选文件：'+b.name):f?('⚠ '+f.name):'待选择（可拖入文件）')+(b?'<small>'+esc(Angola.startOf(b))+' 至 '+esc(b.end)+(b.manual?' · 人工匹配':'')+' · 有效 '+b.count+' 行 · 跳过 '+b.skipped+' 行</small>':f?'<small class=danger>'+esc(f.error)+'</small>':'<small>拖入 .xlsx 到此处，或点击右侧选择</small>')+'</div>'+button('选择文件','document.getElementById("ao'+i+'").click()','push quick')+'<input hidden multiple type=file accept=".xlsx" id=ao'+i+' data-ui-change="aoFile('+i+',this.files[0])"></div>'}).join('')+
  (aoMsg?'<p class=callout>'+esc(aoMsg)+'</p>':'')+
  faultTable()+(aoResult.length?'<div class=row><h3>待核对 '+n+' / '+aoResult.length+' 项</h3>'+button('导出全部核对结果','aoExport()','push')+(aoRead?'':button('保存双表','aoCommit()','primary'))+'</div><p>按供应商名称精确匹配，借正贷负。核对期初、累计借贷和余额表平衡关系，同时检查明细逐行滚动余额。差额为余额表减明细账。优先展示差异，最多预览 100 行。</p><div class=scroll><table style="white-space:nowrap">'+[aoHead,...aoResult.slice(0,100)].map((r,j)=>'<tr>'+r.map(v=>j?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>':'')+
  '</div><div class="panel section14"><h3>累计快照</h3><p>各月独立保存，不跨月相加，不计入常规工作月报。</p>'+batches.map((b,i)=>{
  if(!b.aoa||b.kind!==2)return ''
  const current=!seen.has(b.end);seen.add(b.end)
- return '<div class=file-zone><b>'+esc(b.end)+' · 第 '+Number(b.revision)+' 版</b>'+(current?'当月当前版':'历史版')+'　'+esc(b.time)+button('查看核对','aoHistory('+i+')','push')+'</div>'
+ return '<div class=file-zone><b>'+esc(Angola.startOf(b))+' 至 '+esc(b.end)+' · 第 '+Number(b.revision)+' 版</b>'+(current?'当月当前版':'历史版')+'　'+esc(b.time)+button('查看核对','aoHistory('+i+')','push')+'</div>'
  }).join('')+(seen.size?'':'暂无快照')+'</div>'
 }
 function importView(){
  if(aoOpen)return aoView()
  const s=importState
- return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 年初累计 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+'</div>'+
+ return '<div class="panel row"><h3>安哥拉往来核对</h3> 余额表与明细账 · 支持跨年 '+button('安哥拉双表导入','aoReset(true);render()','primary push')+'</div><div class="panel section14"><div class="row file14"><h3>选择本地文件</h3>'+button('下载空白模板','importTemplate(false)','push quick')+'</div>'+
  '<div class="file-zone'+(s?.name?' has-file':'')+'" data-drop="import"><i>'+icon(6)+'</i><div><b>'+esc(s?.name?(s.working?'正在读取：':'✓ 已选文件：')+s.name:'Excel 工作簿或 CSV')+'</b><small>'+esc(s?.name?(s.size?prettyBytes(s.size)+' · ':'')+(s.error?'读取失败，可重新选择或拖入其他文件':s.working?'正在读取…':s.raw?'工作表 '+s.wb.names[s.sheet]+' · '+(s.raw.length-s.header-1)+' 行 · 请核对目标和字段':'请核对下方工作表'):'拖入文件到此处，或点击右侧选择。支持 .xlsx 和 .csv，最多 20 MB；文件仅在本机解析。')+'</small>'+(importFail?'<small class=danger>'+esc(importFail)+'</small>':'')+'</div>'+
  button(s?.name?'重新选择':'选择文件','document.getElementById("importFile").click()','primary push')+(s?.name&&!s.working?button('清除','clearImport()'):'')+'<input hidden type=file id=importFile accept=".xlsx,.csv" data-ui-change="openImport(this.files[0])"></div>'+
  (importMessage?'<p class=callout role=status>'+esc(importMessage)+'</p>':'')+

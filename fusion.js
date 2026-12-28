@@ -100,7 +100,7 @@ function dataCenter(){
  home.innerHTML='<h1>数据中心</h1><p>选择数据来源。保存前请核对原表、期间、币种及关联关系。</p>'+
  '<article><h3>当前库检查</h3><p>'+esc(problem?'需复核 · '+problem:'未发现违反入库规则的数据。请另行核对原始单据。')+'</p>'+button('查看操作与复核记录',"jump('audit')")+'</article>'+
  '<div class=split>'+card('7','工作与财务表格','事项、凭证明细、科目余额。财务表须填主体及币种，余额按借正贷负填写。')+
- card('ao','安哥拉双表核对','同一截止月份的年初累计余额表与明细账。差异可导出，修正后重新提交。')+'</div>'+
+ card('ao','安哥拉双表核对','起止月一致的余额表与明细账，支持无表头单独选表。差异可导出，修正后重新提交。')+'</div>'+
  '<div class=split>'+card('data','工程台账导入','先建项目和供应商，再录合同、进度、应付与付款。')+
  card('5','备份与恢复','恢复会替换个人库，请先预览、核对变动并填写原因。')+'</div>'+
  '<article><h3>批量表格导入</h3><p>所有台账统一从对应业务页右上角「导入 Excel / 粘贴」进入；也可以先到统一导入页选择目标台账。系统会锁定当前台账，避免导错表。</p><div class=row>'+button('统一表格导入',"jump('import')",'primary')+button('工程数据与导入',"jump('data')")+button('导出工程导入模板包',"exportTestTemplates()")+'</div></article>'
@@ -411,7 +411,7 @@ setInterval(()=>{if(active==='home'&&info&&!home.hidden){const pos=$('priorityRo
 
 let apMode='',apGroup='',apQ='',apCur='',apStatus='',apPage=0,apSheets=[]
 function apExcel(sheet,i){
- const cols=i===2||sheet.name==='已排除明细'?(apMode==='ledger'?[4,5,6,8,9]:[5,6,7]):sheet.rows[0].map((_,j)=>j).slice(i===1?2:i===3?2:1)
+ const cols=i===2||sheet.name==='已排除明细'?(apMode==='ledger'?[4,5,6,8,9]:[5,6,7]):sheet.rows[0].map((_,j)=>j).slice(i===1||i===3&&apMode!=='ledger'?2:1)
  return {...sheet,rows:sheet.rows.map((row,j)=>row.map((v,k)=>j&&cols.includes(k)&&/^-?\d+(?:\.\d+)?$/.test(v)&&String(v).replace(/[^0-9]/g,'').length<=15?Number(v):v))}
 }
 window.linkAnalysisMonth=()=>{apGroup='';apPage=0}
@@ -453,6 +453,8 @@ function apView(){
  if(ledger&&snap){
   const detail=batches.find(b=>b.group===snap.group&&b.kind===1)
   const faults=apFaultKeys(snap,detail)
+  if(detail&&!lastFaults.credits)lastFaults.credits=Angola.datedCredits(detail.records,snap.end)
+  const used=new Set()
   for(const t of snap.records){
    if(!/^2202/.test(t.code))continue
    const c=t.currency,n=money(t.close),base=money(t.closeBase),dir=t.closeDir
@@ -463,6 +465,12 @@ function apView(){
    if(!match(row,c,[dir,check]))continue
    rows.push(row)
    if(check!=='相符'){excluded.push(row);continue}
+   if(n<0n){
+    const id=JSON.stringify([t.code,t.vendor,c]),parts=lastFaults.credits?.get(id)
+    const split=parts&&!used.has(id)&&parts.reduce((a,b)=>a+b,0n)===-n?parts:[0n,0n,0n,0n,0n,0n,-n]
+    used.add(id)
+    plus(ages,c,split)
+   }
    const v=[n<0n?-n:0n,n>0n?n:0n,base<0n?-base:0n,base>0n?base:0n]
    plus(totals,c,v);plus(vendors,JSON.stringify([t.vendor,c]),v)
   }
@@ -494,17 +502,17 @@ function apView(){
  const titles=ledger?['期末贷方原币','借方待查原币','贷方宽扎','借方待查宽扎']:['应付确认','已核销','尚未核销','其中逾期','今天至7天内','待匹配余额']
  const sums=[['币种',...titles],...Array.from(totals,([c,a])=>[c,...a.map(fmt)])]
  const byVendor=[['供应商','币种',...titles],...Array.from(vendors,([key,a])=>[...JSON.parse(key).slice(0,2),...a.map(fmt)])]
- const label=ledger?(snap?snap.end+' 第'+snap.revision+'版':'无快照'):'工程 '+now
+ const label=ledger?(snap?Angola.startOf(snap)+' 至 '+snap.end+' 第'+snap.revision+'版':'无快照'):'工程 '+now
  apSheets=[{name:label,rows:sums},{name:'供应商汇总',rows:byVendor},{name:'明细',rows:[head,...rows]}]
- const aging=[['币种','账龄','未核销','其中逾期'],...Array.from(ages,([key,a])=>[...JSON.parse(key),...a.map(fmt)])]
- if(!ledger)apSheets.push({name:'账龄分布',rows:aging})
+ const aging=ledger?[['原币',...Angola.bands,'合计'],...Array.from(ages,([c,a])=>[c,...a.map(fmt),fmt(a.reduce((x,y)=>x+y,0n))])]:[['币种','账龄','未核销','其中逾期'],...Array.from(ages,([key,a])=>[...JSON.parse(key),...a.map(fmt)])]
+ if(!ledger||ages.size)apSheets.push({name:'账龄分布',rows:aging})
  if(excluded.length)apSheets.push({name:"已排除明细",rows:[head,...excluded]})
  const table=([h,...list])=>'<div style="overflow:auto;max-height:420px"><table style="white-space:nowrap;width:100%"><thead><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+list.map(r=>'<tr>'+r.map(x=>'<td style="padding:10px;color:'+(/^(逾期|待复核|待匹配|金额待核)/.test(x)?'#be3541':'inherit')+'">'+esc(String(x??''))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
  const select=(key,choices,current)=>'<select style="max-width:230px" data-ui-change="apChange(\''+key+'\',this.value)">'+choices.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select>'
  const tab=(name,m)=>button(name,"apChange('mode','"+m+"')",apMode===m?'primary':'')
  const opts=ledger?['贷','借','平','待复核']:['未来确认','确认日待核','逾期','今日到期','7天内到期','未到期','期限未知','已核销','待匹配','金额待核','账龄待核','0–30天','31–60天','61–90天','91–180天','181–365天','超过一年']
  const pages=Math.max(1,Math.ceil(rows.length/100));apPage=Math.min(apPage,pages-1)
- home.innerHTML='<div class=line><h1>应付账款分析</h1>'+button(ledger?'导入或核对双表':'查看应付与核销',ledger?"jump('ao')":"jump('payables')")+(rows.length?button('导出筛选结果 Excel','apExport()','primary'):'')+'</div><article><div class=row>'+tab('财务账面 · 2202','ledger')+tab('工程应付 · 账龄与到期','project')+'</div><p>'+(ledger?'每次只取一期余额表。贷方与借方分列，借方余额需复核。核对按科目、供应商、币种进行。':'截至 '+now+'，按确认日算账龄，按约定付款日判断逾期。仅扣除有效核销，未分配付款不抵减。待匹配余额包含在总额内，金额待核行不计入。')+'</p><div class=row>'+(ledger&&snap?select('group',snapshots.map(b=>[b.group,b.end+' · 第'+b.revision+'版']),snap.group):'')+select('currency',[['','全部币种'],...['USD','CNY','EUR','AOA'].map(c=>[c,c])],apCur)+select('status',[['','全部状态'],...opts.map(v=>[v,v])],apStatus)+'<input id="apQ" style="max-width:210px" placeholder="供应商、科目或合同" value="'+esc(apQ)+'" data-ui-keydown="if(event.key===\'Enter\')apChange(\'query\',this.value)">'+button('查询',"apChange('query',document.getElementById('apQ').value)")+button('清空筛选',"apChange('mode','"+apMode+"')")+'</div></article>'+(rows.length?'<article><h3>分币种汇总 · '+esc(label)+'</h3>'+(excluded.length?'<p style="color:#b42318">已排除 '+excluded.length+' 条待复核或未来确认记录，见明细和导出清单。</p>':'')+table(sums)+'</article>'+(!ledger&&ages.size?'<article><h3>未核销账龄分布</h3>'+table(aging)+'</article>':'')+'<article><details><summary>供应商汇总 · '+vendors.size+' 组</summary>'+table(byVendor)+'</details></article><article><div class=line><h3>明细 · '+rows.length+' 条</h3>'+(apPage?button('上一页',"apChange('page',"+(apPage-1)+")"):'')+(apPage+1<pages?button('下一页',"apChange('page',"+(apPage+1)+")"):'')+'</div>'+table([head,...rows.slice(apPage*100,apPage*100+100)])+'</article>':'<article><h3>'+(ledger&&!snap?'请先在安哥拉双表核对中保存两张表':!ledger&&!engineering?.payables?.length?'请先在供应商应付比对中导入应付确认记录':'没有符合条件的明细，请检查筛选和数据来源')+'</h3></article>')
+ home.innerHTML='<div class=line><h1>应付账款分析</h1>'+button(ledger?'导入或核对双表':'查看应付与核销',ledger?"jump('ao')":"jump('payables')")+(rows.length?button('导出筛选结果 Excel','apExport()','primary'):'')+'</div><article><div class=row>'+tab('财务账面 · 2202','ledger')+tab('工程应付 · 账龄与到期','project')+'</div><p>'+(ledger?'每次只取一期余额表。贷方与借方分列，借方余额需复核。核对按科目、供应商、币种进行。':'截至 '+now+'，按确认日算账龄，按约定付款日判断逾期。仅扣除有效核销，未分配付款不抵减。待匹配余额包含在总额内，金额待核行不计入。')+'</p><div class=row>'+(ledger&&snap?select('group',snapshots.map(b=>[b.group,b.end+' · 第'+b.revision+'版']),snap.group):'')+select('currency',[['','全部币种'],...['USD','CNY','EUR','AOA'].map(c=>[c,c])],apCur)+select('status',[['','全部状态'],...opts.map(v=>[v,v])],apStatus)+'<input id="apQ" style="max-width:210px" placeholder="供应商、科目或合同" value="'+esc(apQ)+'" data-ui-keydown="if(event.key===\'Enter\')apChange(\'query\',this.value)">'+button('查询',"apChange('query',document.getElementById('apQ').value)")+button('清空筛选',"apChange('mode','"+apMode+"')")+'</div></article>'+(rows.length?'<article><h3>分币种汇总 · '+esc(label)+'</h3>'+(excluded.length?'<p style="color:#b42318">已排除 '+excluded.length+' 条待复核或未来确认记录，见明细和导出清单。</p>':'')+table(sums)+'</article>'+(ages.size?'<article><h3>'+(ledger?'账面贷方账龄 · 截至 '+esc(snap.end)+' 月末':'未核销账龄分布')+'</h3>'+(ledger?'<p>按明细发生日分档，满周年进入下一档。期初来源不明或借方冲减后无法确定归属的余额列为待核实，不推定核销顺序。</p>':'')+table(aging)+'</article>':'')+'<article><details><summary>供应商汇总 · '+vendors.size+' 组</summary>'+table(byVendor)+'</details></article><article><div class=line><h3>明细 · '+rows.length+' 条</h3>'+(apPage?button('上一页',"apChange('page',"+(apPage-1)+")"):'')+(apPage+1<pages?button('下一页',"apChange('page',"+(apPage+1)+")"):'')+'</div>'+table([head,...rows.slice(apPage*100,apPage*100+100)])+'</article>':'<article><h3>'+(ledger&&!snap?'请先在安哥拉双表核对中保存两张表':!ledger&&!engineering?.payables?.length?'请先在供应商应付比对中导入应付确认记录':'没有符合条件的明细，请检查筛选和数据来源')+'</h3></article>')
 }
 
 function summary(k){

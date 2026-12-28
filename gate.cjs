@@ -12,6 +12,12 @@ function ledgers(batches=[]){
   if(b.aoa!==undefined&&typeof b.aoa!=='boolean')throw Error('双表标记无效')
   if(b.aoa){
    if(![1,2].includes(b.kind)||!b.records.length||typeof b.group!=='string'||!b.group.trim()||!period.test(b.end)||!Number.isSafeInteger(b.revision)||b.revision<1)throw Error('双表批次信息缺失')
+   Angola.range(Angola.startOf(b),b.end)
+   if(b.manual){
+    const m=b.manual
+    if(m.start!==b.start||m.end!==b.end||m.confirmed!==true||m.base!=='AOA')throw Error('无表头复核信息无效')
+    Angola.checkMap(2-b.kind,m.columns)
+   }
    const pair=pairs.get(b.group)||[]
    if(pair[2-b.kind])throw Error('重复的双表批次')
    pair[2-b.kind]=b;pairs.set(b.group,pair)
@@ -42,7 +48,7 @@ function ledgers(batches=[]){
  }
  for(const [k,n] of sums)if(n)throw Error('凭证借贷不平 '+k)
  for(const [b,l] of pairs.values()){
-  if(!b||!l||b.end!==l.end||b.revision!==l.revision)throw Error('双表缺失或期间、版本不一致')
+  if(!b||!l||b.end!==l.end||Angola.startOf(b)!==Angola.startOf(l)||b.revision!==l.revision)throw Error('双表缺失或期间、版本不一致')
   const id=key(b.end,b.revision)
   if(versions.has(id))throw Error('双表版本重复')
   versions.add(id)
@@ -50,11 +56,16 @@ function ledgers(batches=[]){
    if(r.period!==b.end)throw Error('双表期间不符')
    Angola.verify(r,i)
    const raw=JSON.parse(r.source)
+   if(batch.manual){
+    const original=JSON.parse(r.original)
+    if(!Array.isArray(original)||JSON.stringify(Angola.manualRow(original,i,batch.manual))!==r.source)throw Error('原始列与手工匹配不符')
+   }else if(r.original!==undefined)throw Error('缺少手工复核信息')
    if(r.closeDir!==raw[i?19:25]||!i&&r.openDir!==raw[18])throw Error('余额方向与原表不符')
    if(i){
-    const date=r.period.slice(0,4)+'-'+String(raw[1]).padStart(2,'0')+'-'+String(raw[2]).padStart(2,'0')
-    const opening=/^(期初余额|年初余额|上年结转|期初|年初结转)$/.test(raw[10])
-    if(r.date!==(opening?'':date)||!opening&&(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date.slice(0,7)>b.end)||r.voucher!==(raw[13]||'')||r.summary!==(raw[10]||''))throw Error('明细日期、摘要或凭证与原表不符')
+    const opening=Angola.isOpening(raw[10])
+    const date=opening?'':Angola.sourceDate(raw,Angola.startOf(batch),batch.end)
+    if((r.carry||'')!==Angola.carryYear(raw,Angola.startOf(batch),batch.end))throw Error('年度结转年份不符')
+    if(!!r.age!==opening||r.date!==date||r.voucher!==(raw[13]||'')||r.summary!==(raw[10]||''))throw Error('明细日期、摘要或凭证与原表不符')
    }
   }
   const issues=[]
@@ -78,19 +89,19 @@ function periodOf(k,r,ctx={}){
 function lockedHistory(next,previous,locked){
  const details=batches=>(batches||[]).filter(b=>b.aoa&&b.kind===1)
  const before=details(previous.batches),after=details(next.batches)
- const latest=(rows,month)=>rows.filter(b=>b.end>=month&&b.end.slice(0,4)===month.slice(0,4))
+ const latest=(rows,month)=>rows.filter(b=>b.end>=month&&Angola.startOf(b)<=month)
   .sort((a,b)=>b.end.localeCompare(a.end)||b.revision-a.revision)[0]
  const oldById=new Map(before.map(b=>[b.id,b]))
  for(const month of locked){
   const prior=latest(before,month),current=latest(after,month)
-  const changed=after.filter(b=>b.end>=month&&b.end.slice(0,4)===month.slice(0,4)&&
+  const changed=after.filter(b=>b.end>=month&&Angola.startOf(b)<=month&&
     JSON.stringify(oldById.get(b.id))!==JSON.stringify(b))
   if(current?.id!==prior?.id)changed.push(current)
   if(!changed.length)continue
   const facts=batch=>{
    const out=[]
    for(const r of batch?.records||[]){
-    if((r.date||batch.end.slice(0,4)+'-01').slice(0,7)!==month)continue
+    if((r.date||(r.carry?r.carry+"-01":Angola.startOf(batch))).slice(0,7)!==month)continue
     out.push(JSON.stringify([r.date,r.code,r.vendor,r.currency,r.voucher,r.type,r.summary,
       r.dr,r.drBase,r.cr,r.crBase,r.closeDir,r.close,r.closeBase]))
    }

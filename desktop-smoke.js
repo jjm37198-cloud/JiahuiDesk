@@ -1,6 +1,22 @@
 (async()=>{
    if(demo||key()!=='deskV1'||document.getElementById('mode')||typeof switchMode!=='undefined')throw Error('正式版启动库或入口异常')
    await fusionCheck()
+   {
+    const line=['220201','核验供应商','AOA','2024-02-29','设备','001','0','0','25','25','贷','25','25']
+    const mapped=aoMapDialog([{number:1,cells:line.map(text=>({text}))}],1,{name:'无表头.xlsx'})
+    const dialog=document.querySelector('#aoFrom').closest('dialog')
+    dialog.querySelector('#aoFrom').value='2024-01'
+    dialog.querySelector('#aoTo').value='2026-11'
+    const submit=dialog.querySelector('button.primary')
+    submit.click()
+    if(!dialog.open||!dialog.querySelector('[role=alert]').textContent)throw Error('无表头未确认仍通过')
+    for(const [n,key] of ['5','9','8','date','10','13','15','16','17','18','19','20','21'].entries())
+     dialog.querySelector('#aoCol'+key).value=String(n)
+    dialog.querySelector('#aoChecked').checked=true
+    submit.click()
+    if(dialog.open)throw Error(dialog.querySelector('[role=alert]').textContent)
+    if((await mapped).records[0].date!=='2024-02-29')throw Error('跨年日期识别失败')
+   }
    if(document.getElementById('versionBadge').textContent!=='v'+desk('paths').version)throw Error('版本显示不一致')
    document.querySelector('#nimport').click()
    for(const target of ['center','ao','7']){
