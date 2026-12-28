@@ -53,10 +53,15 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-host
     $proc = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$dest" -PassThru
     if (!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0) { throw 'Reinstallation failed' }
     if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $exe.FullName).Hash) { throw 'Installed file changed' }
-    $links = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('DesktopDirectory')) -Filter '*.lnk')
+    $desktops = @('DesktopDirectory','CommonDesktopDirectory') | ForEach-Object { [Environment]::GetFolderPath($_) } | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object -Unique
+    $links = @(foreach ($folder in $desktops) { Get-ChildItem -LiteralPath $folder -Filter '*.lnk' -Force })
     $ws = New-Object -ComObject WScript.Shell
     $entry = @($links | Where-Object { $ws.CreateShortcut($_.FullName).TargetPath -eq $installed })
-    if ($entry.Count -ne 1) { throw 'Expected one desktop shortcut to the installed app' }
+    if ($entry.Count -ne 1) {
+      foreach ($link in $links) { Write-Output "$($link.Name) -> $($ws.CreateShortcut($link.FullName).TargetPath)" }
+      throw "Expected one desktop shortcut to $installed, found $($entry.Count)"
+    }
+    Write-Output 'PASS one desktop shortcut to the installed app'
     Test-DeskFixture verify
   }
   Test-DeskFixture seed
